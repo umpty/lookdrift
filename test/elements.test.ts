@@ -14,9 +14,9 @@ function moved([x, y, width, height, name, content]: Box, down: number, taller =
   return [x, y + down, width, height + taller, name, content];
 }
 
-function isRounding(change: Change, after: Box[]): boolean {
+function isRounding(change: Change, after: Box[], other = new Canvas(100, 130)): boolean {
   const before = [top, middle, bottom];
-  const [one, other] = [new Canvas(100, 120), new Canvas(100, 130)];
+  const one = new Canvas(100, 120);
   return roundingFilter(one, other, before, after, pairElements(before, after))(change);
 }
 
@@ -69,4 +69,11 @@ test('takes what looks different for rounding only when nothing about it is diff
   assert.ok(!isRounding(same, after(moved(middle, 5.4, 0.5))));
   assert.ok(!isRounding(same, after([0, 45.4, 100, 20, 'p.middle', 9])));
   assert.ok(!isRounding(same, after([3, 45.4, 100, 20, 'p.middle', 2])));
+});
+
+test('takes for a change what no shift can draw, whatever the elements say', () => {
+  const after = [top, middle, bottom].map((box) => moved(box, 5.4));
+  const dot = { x: 20, y: 52, width: 1, height: 1 };
+  assert.ok(isRounding(same, after, new Canvas(100, 130).fill(dot, 0xfffcfcfc)));
+  assert.ok(!isRounding(same, after, new Canvas(100, 130).fill(dot, 0xffe0e0e0)));
 });
