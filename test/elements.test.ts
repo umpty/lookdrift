@@ -31,22 +31,15 @@ const same: Change = {
   after: { x: 5, y: 50, width: 50, height: 5 },
 };
 
-test('takes a row for rounding when all around it moved by the same part of a pixel', () => {
-  assert.ok(
-    isRounding(
-      row,
-      [top, middle, bottom].map((box) => moved(box, 5.4)),
-    ),
-  );
+test('takes a row for rounding when all around it moved by the same amount', () => {
+  for (const down of [5.4, 5, -3]) {
+    const after = [top, middle, bottom].map((box) => moved(box, down));
+    assert.ok(isRounding(row, after));
+  }
 });
 
-test('takes a row for a change when all around it moved by whole pixels', () => {
-  assert.ok(
-    !isRounding(
-      row,
-      [top, middle, bottom].map((box) => moved(box, 5)),
-    ),
-  );
+test('takes a row for a change when nothing around it moved', () => {
+  assert.ok(!isRounding(row, [top, middle, bottom]));
 });
 
 test('takes a row for a change when one side of it moved more', () => {

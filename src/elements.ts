@@ -154,9 +154,10 @@ function isOneRow({ before, after }: Change): boolean {
 /**
  * Tells which changes are only another rounding. When something above grows by part of a pixel, all
  * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
- * A single row that came or went is rounding when what is above and below it moved by the same part
- * of a pixel. Anything else has to keep its content and size, and be drawn as that shift explains.
- * Browsers also smooth edges in another way when something moved by whole pixels.
+ * A single row that came or went is rounding when what is above and below it moved by the same amount,
+ * because a row of the page itself would push what is below it further. Anything else has to keep its
+ * content and size, and be drawn as that shift explains. Browsers also smooth edges
+ * in another way when something moved by whole pixels.
  */
 export function roundingFilter(
   before: Picture,
@@ -170,8 +171,7 @@ export function roundingFilter(
   return (change) => {
     if (isOneRow(change)) {
       const around = neighbours(known, change.after).map((box) => movedBy(box, pairs));
-      const down = movedAlike(around) ?? 0;
-      return Math.abs(down - Math.round(down)) >= same;
+      return movedAlike(around) !== undefined;
     }
     const grown = Math.abs(change.after.height - change.before.height);
     if (change.kind === 'space' || grown > 1) {
