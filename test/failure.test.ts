@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { serve } from '../src/serve.ts';
 import { folder, lookdrift, page, quick, site } from './site.ts';
 
 test('names every way in which a page cannot be compared', async (t) => {
@@ -45,10 +46,14 @@ test('names every way in which a page cannot be compared', async (t) => {
 });
 
 test('says that a site is not there', async () => {
-  const nowhere = 'http://127.0.0.1:1/';
-  const { status, out, err } = await lookdrift(['compare', ...quick, nowhere, nowhere]);
-  assert.deepEqual([status, out.split('\n')[0]], [3, 'Nothing was compared']);
-  assert.match(err, /^note: not compared, .*: \/$/m);
+  const { address, close } = await serve('test', '/');
+  await close();
+  const nowhere = address.href;
+  const refused = await lookdrift(['compare', ...quick, nowhere, nowhere]);
+  assert.deepEqual([refused.status, refused.out], [3, '']);
+  assert.match(refused.err, /^lookdrift: http:\/\/127\.0\.0\.1:\d+ refuses the connection/);
+  const unknown = await lookdrift(['compare', ...quick, 'http://nowhere.invalid', nowhere]);
+  assert.equal(unknown.status, 3);
 });
 
 test('goes along with a page that sends its visitor on, but not for ever', async (t) => {

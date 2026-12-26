@@ -45,15 +45,31 @@ async function read(response: Response): Promise<Buffer> {
   return packed ? gunzipSync(body, { maxOutputLength: largest }) : body;
 }
 
-/** Fetches a text of a site. Undefined when there is no answer. Credentials stay with the site, also after a redirect. */
+/** Nothing answers at an address, and nothing will answer a browser either. */
+export class NobodyThere extends Error {}
+
+const nobody: Record<string, string> = {
+  ECONNREFUSED: 'refuses the connection. Is it running?',
+  ENOTFOUND: 'does not exist',
+};
+
+function codeOf(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return cause instanceof Error && 'code' in cause ? String(cause.code) : '';
+}
+
+/**
+ * Fetches a text of a site. Undefined when there is no useful answer. Credentials stay with the
+ * site, also after a redirect. Throws NobodyThere when the site is not there at all.
+ */
 export async function ask(
   address: URL,
   site: URL,
   credentials?: Credentials,
 ): Promise<Answer | undefined> {
   let at = address;
-  try {
-    for (let hop = 0; hop <= mostRedirects; hop++) {
+  for (let hop = 0; hop <= mostRedirects; hop++) {
+    try {
       const response = await fetch(at, {
         redirect: 'manual',
         headers: headersFor(at, site, credentials),
@@ -61,15 +77,18 @@ export async function ask(
       });
       const next = response.headers.get('location');
       const target = next === null ? undefined : URL.parse(next, at);
-      if (response.status >= 300 && response.status < 400 && target) {
-        await response.body?.cancel();
-        at = target;
-        continue;
+      if (response.status < 300 || response.status >= 400 || !target) {
+        return { status: response.status, address: at, body: (await read(response)).toString() };
       }
-      return { status: response.status, address: at, body: (await read(response)).toString() };
+      await response.body?.cancel();
+      at = target;
+    } catch (error) {
+      const problem = nobody[codeOf(error)];
+      if (problem && at.origin === site.origin) {
+        throw new NobodyThere(`${site.origin} ${problem}`, { cause: error });
+      }
+      return undefined;
     }
-  } catch {
-    return undefined;
   }
   return undefined;
 }
