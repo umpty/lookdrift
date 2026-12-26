@@ -66,13 +66,10 @@ export function mutate(kind: Mutation): void {
       } else if (kind === 'wrap') {
         target.append(' and then some more words that did not fit on the last line before');
       } else {
-        const { top } = target.getBoundingClientRect();
-        target.style.setProperty(
-          'margin-top',
-          `${Number.parseFloat(getComputedStyle(target).marginTop) + 1}px`,
-          'important',
-        );
-        moved = target.getBoundingClientRect().top !== top;
+        const { height } = target.getBoundingClientRect();
+        const padding = Number.parseFloat(getComputedStyle(target).paddingTop) + 1;
+        target.style.setProperty('padding-top', `${padding}px`, 'important');
+        moved = Math.round(target.getBoundingClientRect().height - height) === 1;
       }
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
