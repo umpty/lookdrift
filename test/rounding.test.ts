@@ -76,3 +76,31 @@ test('still finds another picture at the same address below a banner', async (t)
     );
   }
 });
+
+const shop = `body { font: 16px/1.6 serif; } header { display: flex; gap: 24px; padding: 16px 24px; }
+header b { margin-right: auto; font-size: 20px; } main { padding: 24px; display: grid; gap: 16px; }
+.login { border: 1px solid; padding: 4px 14px; } .cards { display: grid; gap: 16px;
+grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); } .card { border: 1px solid #888; padding: 16px; }
+.card i { display: block; height: 90px; background: linear-gradient(120deg, #2a6f97, #61a5c2); }
+.price { color: #2a6f97; font-weight: 700; } .sale { background: #ffd166; padding: 12px 24px; }`;
+
+test('names what changed in a page with cards, and nothing else', async (t) => {
+  const cards = [1, 2, 3, 4, 5, 6].map((at) => {
+    const price = `<span class="price">${8 + at}.50</span>`;
+    return `<div class="card"><i></i><h3>Title ${at}</h3><p>By an author</p>${price}</div>`;
+  });
+  const bar = '<header><b>Harbour Books</b><a>Fiction</a><a class="login">Log in</a></header>';
+  const text = `${bar}<main><h1>New</h1><div class="cards">${cards.join('')}</div></main>`;
+  const sale = '<div class="sale">Winter sale</div>';
+  const changed = `${shop} .login { border-radius: 20px } .price { color: #2c7da0 }`;
+  const before = await folder(t, { 'index.html': page(text, shop) });
+  const after = await folder(t, { 'index.html': page(sale + text, changed) });
+  const looks = ['--browsers', 'chromium', '--schemes', 'light'];
+  const { out } = await lookdrift(['compare', ...looks, before, after]);
+  const names = [...out.matchAll(/^(\S+) {2}(.+)$/gm)].map(([line]) => line);
+  assert.deepEqual(names, [
+    'added  div.sale',
+    'changed  header a.login',
+    'changed  main span.price',
+  ]);
+});

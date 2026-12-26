@@ -20,6 +20,13 @@ export interface Hint {
   readonly after: number;
 }
 
+/** What the comparison may know besides the pictures. */
+export interface Help {
+  readonly hints: readonly Hint[];
+  /** Whether a change is a consequence that is not worth telling. */
+  readonly isNothing: (change: Change) => boolean;
+}
+
 const ignored = 0;
 const cell = 8;
 const cellGap = 2;
@@ -33,12 +40,13 @@ const narrowestGutter = 8;
 const flimsy = 2;
 const deepest = 7;
 const perChange = 200;
+const perNothing = 20;
 const smallShare = 0.1;
 
 interface Part {
   readonly picture: Picture;
   readonly rect: Rect;
-  readonly hints?: readonly Hint[];
+  readonly help?: Help;
 }
 
 function pixel({ picture, rect }: Part, x: number, y: number): number {
@@ -130,7 +138,7 @@ function alignByHints(
   after: Uint32Array,
 ): Run[] | undefined {
   const places: [number, number][] = [];
-  for (const { x, width, before: from, after: to } of a.hints ?? []) {
+  for (const { x, width, before: from, after: to } of a.help?.hints ?? []) {
     const beside = x >= a.rect.x + a.rect.width || x + width <= a.rect.x;
     const [one, other] = [from - a.rect.y, to - b.rect.y];
     const inside = one >= 0 && one < before.length && other >= 0 && other < after.length;
@@ -396,12 +404,42 @@ function withoutEchoes(parts: Change[][], grown: number): Change[] {
   return real.filter((changes) => !rooms.includes(changes) || changes === first).flat();
 }
 
-function cost(changes: Change[]): number {
+function cost(changes: Change[], help: Help | undefined): number {
   let sum = 0;
-  for (const { kind, before, after } of changes) {
-    sum += perChange + (kind === 'space' ? 0 : area(before) + area(after));
+  for (const change of changes) {
+    const { kind, before, after } = change;
+    if (help?.isNothing(change)) {
+      sum += perNothing;
+    } else {
+      sum += perChange + (kind === 'space' ? 0 : area(before) + area(after));
+    }
   }
   return sum;
+}
+
+function cheapest(options: Change[][], help: Help | undefined): Change[] {
+  let [best = [], ...others] = options;
+  let least = cost(best, help);
+  for (const option of others) {
+    const own = cost(option, help);
+    if (own < least) {
+      [best, least] = [option, own];
+    }
+  }
+  return best;
+}
+
+/** Remembers the answers of a help, because the same change is part of many explanations. */
+function once({ hints, isNothing }: Help): Help {
+  const known = new WeakMap<Change, boolean>();
+  return {
+    hints,
+    isNothing: (change) => {
+      const answer = known.get(change) ?? isNothing(change);
+      known.set(change, answer);
+      return answer;
+    },
+  };
 }
 
 /** Puts together the changes that are next to each other. */
@@ -430,7 +468,29 @@ function sideways(a: Part, b: Part, band: Change[]): Change[] {
     'columns',
     deepest,
   ).map(withoutReturns);
-  return [band, ...options].reduce((best, option) => (cost(option) < cost(best) ? option : best));
+  return cheapest([band, ...options], a.help);
+}
+
+/** Compares parts of nearly the same height from their top and from their bottom, and leaves the rows that are over. */
+function nearlyEven(a: Part, b: Part, depth: number): Change[][] {
+  const { width, height } = a.rect;
+  const other = b.rect.height;
+  const common = Math.min(height, other);
+  const over = Math.max(height, other) - common;
+  if (over === 0 || over > flimsy || common === 0) {
+    return [];
+  }
+  const [top, bottom] = [height - common, other - common];
+  return [
+    [
+      ...explain(cut(a, 0, 0, width, common), cut(b, 0, 0, width, common), depth + 1),
+      ...whole(cut(a, 0, common, width, top), cut(b, 0, common, width, bottom)),
+    ],
+    [
+      ...whole(cut(a, 0, 0, width, top), cut(b, 0, 0, width, bottom)),
+      ...explain(cut(a, 0, top, width, common), cut(b, 0, bottom, width, common), depth + 1),
+    ],
+  ];
 }
 
 /** The smallest set of changes that turns the one part into the other. */
@@ -444,12 +504,13 @@ function explain(a: Part, b: Part, depth: number): Change[] {
   const options = [all];
   if (sameWidth && sameHeight) {
     const found = boxes(a, b);
-    if (cost(found) <= smallShare * cost(all) + perChange) {
+    if (cost(found, a.help) <= smallShare * cost(all, undefined) + perChange) {
       return depth < deepest ? bands(found).flatMap((band) => sideways(a, b, band)) : found;
     }
     options.push(found);
   }
   if (depth < deepest) {
+    options.push(...(sameWidth ? nearlyEven(a, b, depth) : []));
     options.push(...(sameWidth ? byLines(a, b, 'rows', depth) : []));
     options.push(...(sameHeight ? byLines(a, b, 'columns', depth) : []));
     const parts = sameWidth && depth + 1 < deepest ? strips(a, b) : [];
@@ -464,7 +525,7 @@ function explain(a: Part, b: Part, depth: number): Change[] {
       options.push(withoutEchoes(found, b.rect.height - a.rect.height));
     }
   }
-  return options.reduce((best, option) => (cost(option) < cost(best) ? option : best));
+  return cheapest(options, a.help);
 }
 
 /** Puts together what is close, and what is less close when there is much of it. */
@@ -545,11 +606,14 @@ function tighten(change: Change, before: Picture, after: Picture): Change {
     : { kind: 'changed', before: narrow(change.before), after: narrow(change.after) };
 }
 
-/** What the comparison may know besides the pictures. */
-export interface Help {
-  readonly hints: readonly Hint[];
-  /** Whether a change is a consequence that is not worth telling. */
-  readonly isNothing: (change: Change) => boolean;
+/** Whether a change is empty room and nothing comes after it: a window that a page does not fill. */
+function isRoomBelow({ kind, before, after }: Change, one: Picture, other: Picture): boolean {
+  const isLast = (rect: Rect, picture: Picture) => {
+    const y = rect.y + rect.height;
+    const below = { x: 0, y, width: picture.width, height: picture.height - y };
+    return isPlain({ picture, rect: below });
+  };
+  return kind === 'space' && isLast(before, one) && isLast(after, other);
 }
 
 /**
@@ -561,10 +625,14 @@ export function compare(before: Picture, after: Picture, help?: Help): Change[] 
   const left = (picture: Picture): Part => ({
     picture,
     rect: { x: 0, y: 0, width, height: picture.height },
-    ...(help && { hints: help.hints }),
+    ...(help && { help: once(help) }),
   });
   const found = replaced(explain(left(before), left(after), 0), before, after);
   const real = help ? found.filter((change) => !help.isNothing(change)) : found;
+  const last = real.at(-1);
+  if (last && real.length > 1 && isRoomBelow(last, before, after)) {
+    real.pop();
+  }
   const changes = join(real).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({
