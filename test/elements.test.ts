@@ -85,3 +85,29 @@ test('takes for a change what no shift can draw, whatever the elements say', () 
   assert.ok(isRounding(same, after, new Canvas(100, 130).fill(dot, 0xfffcfcfc)));
   assert.ok(!isRounding(same, after, new Canvas(100, 130).fill(dot, 0xffe0e0e0)));
 });
+
+test('takes for a change what did not go as far as its elements', () => {
+  const soft = new Canvas(100, 130).fill({ x: 20, y: 52, width: 1, height: 1 }, 0xfffafafa);
+  const all = [top, middle, bottom];
+  assert.ok(
+    isRounding(
+      same,
+      all.map((box) => moved(box, 5.6)),
+      soft,
+    ),
+  );
+  assert.ok(
+    !isRounding(
+      same,
+      all.map((box) => moved(box, 6)),
+      soft,
+    ),
+  );
+  assert.ok(
+    !isRounding(
+      same,
+      all.map((box) => moved(box, 3.9)),
+      soft,
+    ),
+  );
+});

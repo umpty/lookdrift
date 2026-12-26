@@ -159,3 +159,10 @@ test('explains every difference: what it leaves equal is equal', () => {
     assert.ok(hit, `round ${round}: ${JSON.stringify(area)} in ${brief(changes).join()}`);
   }
 });
+
+test('does not leave out a consequence when its cause is not told', () => {
+  const after = draw().fill({ x: 700, y: 1500, width: 1, height: 1 }, 0xffe0e0e0);
+  const help = { hints: [], isNothing: () => true };
+  assert.equal(compare(draw(), after, help).length, 1);
+  assert.equal(compare(draw(), after, { ...help, hasHiddenCause: true }).length, 0);
+});
