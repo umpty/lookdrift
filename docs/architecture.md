@@ -20,7 +20,7 @@ lookdrift is a program that runs once and ends. It reads a folder, or asks a sit
 
 ## Concurrency
 
-One thread. `--jobs` pages are worked on at the same time, and both sides of a page together. Each picture has a browser context of its own, so nothing of one visit is left in the next. A browser is started once and shared.
+One thread. `--jobs` pages are worked on at the same time, and both sides of a page together. Without that option it is two for a site elsewhere, and one less than the number of processors, at most six, for sites on this machine. Each picture has a browser context of its own, so nothing of one visit is left in the next. A browser is started once and shared.
 
 ## Data
 
@@ -51,7 +51,7 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 |---|---|---|---|---|
 | Credentials | `--credentials`, `LOOKDRIFT_CREDENTIALS` | Program to site | Sent to another site, or shown in a message, a report or a snapshot | Bound to one origin, also after a redirect. A file that others can read is refused. Messages about credentials name the place and never the content. They are never part of a result |
 | The site | Links on its pages | Program to site | A visit that logs out, deletes or orders | Only addresses are opened, nothing is pressed or filled in. Links with a query, and paths that end in an action such as `logout` or `delete`, are not followed |
-| The site | The number of requests | Program to site | A small server is overloaded | Two pages at a time, each file once, `Crawl-delay` is respected |
+| The site | The number of requests | Program to site | A small server is overloaded | Two pages at a time unless told otherwise, each file once, `Crawl-delay` is respected |
 | Files of the user | The path of a snapshot | Arguments to files | Something else is overwritten | Only a folder with a snapshot is replaced, and only when asked |
 | Files of the user | Paths asked of the folder server | Browser to files | Files outside the folder are read | Listens on 127.0.0.1 only. The real path of each file has to be inside the folder |
 | The machine | A page with hostile scripts | Site to browser | Escape from the browser | The sandbox of the browser. Chromium starts without its own where the system does not allow one, as in a container that runs as root |

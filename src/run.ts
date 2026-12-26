@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import { visible } from './address.ts';
 import { BrowserError, Browsers } from './browsers.ts';
 import { drawCard, drawsTheSame } from './card.ts';
@@ -6,7 +7,7 @@ import { count } from './count.ts';
 import { type Keyring, readKeyring } from './credentials.ts';
 import { help } from './help.ts';
 import { type Command, parseCommand, type Shared, toSettings, UsageError } from './options.ts';
-import { follow, type LeftOut } from './pages.ts';
+import { follow, isLocal, type LeftOut } from './pages.ts';
 import { PngError } from './png.ts';
 import { Report, ReportError } from './report.ts';
 import { fits } from './robots.ts';
@@ -117,6 +118,12 @@ function linksOf(visit: Visit, live: Live, leftOut: LeftOut): string[] {
     : [];
 }
 
+/** Two pages at a time is kind to a site of somebody else. One on this machine can take what the machine can. */
+function jobsFor({ jobs }: Shared, sites: readonly Live[]): number {
+  const own = sites.every(({ site }) => isLocal(site));
+  return jobs ?? (own ? Math.max(2, Math.min(6, availableParallelism() - 1)) : 2);
+}
+
 function progressLine({ err }: World, shared: Shared): (progress: Progress) => void {
   if (shared.quiet || !err.isTTY) {
     return () => undefined;
@@ -177,7 +184,7 @@ async function takeCommand(
       settings,
       paths: wanted(shared, live.found.paths, tools.leftOut),
       most: shared.most,
-      jobs: shared.jobs,
+      jobs: jobsFor(shared, [live]),
       next: (visit) =>
         wanted({ ...shared, pages: [] }, linksOf(visit, live, tools.leftOut), tools.leftOut),
     },
@@ -276,7 +283,7 @@ async function compareCommand(
       after: newLive.side,
       settings,
       most: shared.most,
-      jobs: shared.jobs,
+      jobs: jobsFor(shared, oldLive ? [oldLive, newLive] : [newLive]),
       paths: wanted(
         shared,
         [...oldPaths, ...newLive.found.paths.filter((path) => !unknown(path))],

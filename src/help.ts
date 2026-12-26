@@ -33,7 +33,8 @@ how to look:
   --hide <selector>     leave out these elements (can be repeated)
   --show-notices        do not hide the cookie notices of known services
   --locale <language>   the language of the visitor (en-US)
-  --jobs <number>       pages at the same time (2)
+  --jobs <number>       pages at the same time (2, and more for a site on this
+                        machine)
 `;
 
 const output = `  -q, --quiet           no progress

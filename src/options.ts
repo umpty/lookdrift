@@ -1,4 +1,3 @@
-import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { type BrowserName, browserNames, type Scheme, type Settings, schemes } from './settings.ts';
 
@@ -23,7 +22,8 @@ export interface Shared {
   readonly exclude: readonly string[];
   readonly most: number;
   readonly base: string;
-  readonly jobs: number;
+  /** Undefined when the user left it to the program. */
+  readonly jobs: number | undefined;
   readonly ignoreRobots: boolean;
   readonly credentials?: string;
   readonly quiet: boolean;
@@ -150,16 +150,12 @@ function toShared(values: Values): Shared {
     exclude: values.exclude ?? [],
     most: number(values['max-pages'] ?? '100', 'max-pages', 1, 100_000),
     base: base(values.base ?? '/'),
-    jobs: number(values.jobs ?? `${defaultJobs()}`, 'jobs', 1, 16),
+    jobs: values.jobs === undefined ? undefined : number(values.jobs, 'jobs', 1, 16),
     ignoreRobots: values['ignore-robots'] ?? false,
     ...(values.credentials !== undefined && { credentials: values.credentials }),
     quiet: values.quiet ?? false,
     colour: oneOf(values.color ?? 'auto', colours, 'color'),
   };
-}
-
-function defaultJobs(): number {
-  return Math.min(2, availableParallelism());
 }
 
 function named(positionals: string[], names: readonly string[]): string[] {
