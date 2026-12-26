@@ -115,6 +115,10 @@ export function trySelectors(selectors: readonly string[]): { wrong: string[]; f
   return { wrong, found };
 }
 
+export function hasFilm(): boolean {
+  return [...document.querySelectorAll('video')].some(({ clientWidth }) => clientWidth > 0);
+}
+
 export function hasText(): boolean {
   const all = document.createRange();
   all.selectNodeContents(document.documentElement);

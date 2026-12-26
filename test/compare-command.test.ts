@@ -26,7 +26,7 @@ test('finds no difference in a restless page, in every browser', async (t) => {
   assert.equal(all.length, 9);
   for (const result of all) {
     assert.deepEqual([result['changes'], result['unsteady']], [[], 0], out + err);
-    assert.deepEqual(result['notes'], ['sound or film not played']);
+    assert.deepEqual(result['notes'], ['film not played']);
   }
   assert.equal(status, 0, out + err);
 });

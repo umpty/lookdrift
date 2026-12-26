@@ -88,8 +88,6 @@ class Traffic {
       this.#done(request);
       if (!isBlocked(request)) {
         this.#report(request);
-      } else if (request.resourceType() === 'media') {
-        this.refused.add('sound or film not played');
       } else if (isAdvert(hostOf(request))) {
         this.refused.add('advertisements left out');
       }
@@ -377,6 +375,9 @@ async function portray(
   const elements = await page.evaluate(inpage.elements, mostElements);
   if (elements.length === 0 && !(await page.evaluate(inpage.hasText))) {
     notes.push('there is nothing to see');
+  }
+  if (await page.evaluate(inpage.hasFilm)) {
+    notes.push('film not played');
   }
   notes.push(...traffic.refused);
   notes.push(...[...traffic.broken].map((broken) => `not loaded: ${broken}`));
