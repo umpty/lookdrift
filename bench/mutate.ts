@@ -23,7 +23,7 @@ export function mutate(kind: Mutation): void {
       const y = top + window.scrollY;
       const inside = left >= 0 && left + width <= document.documentElement.clientWidth && y >= 0;
       const x = left + width / 2;
-      element.scrollIntoView({ behavior: 'instant', block: 'center' });
+      window.scrollTo({ top: y - 300, behavior: 'instant' });
       const at = element.getBoundingClientRect();
       const hit = document.elementFromPoint(x, at.top + at.height / 2);
       return (
