@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { folder, lookdrift, page, paragraphs, quick, results, site } from './site.ts';
 
@@ -37,7 +38,7 @@ test('finds a small change in every browser, width and scheme', async (t) => {
   const { status, out } = await lookdrift(['compare', before, after]);
   assert.equal(status, 1);
   assert.match(out, /in every browser and width/);
-  assert.match(out, /1 difference on 1 of 1 page, 18 pictures\n$/);
+  assert.match(out, /1 difference on 1 of 1 page, 18 pictures\nReport in /);
 });
 
 test('names the element, and the pages a change is on', async (t) => {
@@ -56,6 +57,8 @@ test('names the element, and the pages a change is on', async (t) => {
     /^changed {2}header a\.login\n {2}\/ {2}\/a\.html {2}\/b\.html {2}and 2 more\n/,
   );
   assert.match(out, /1 difference on 5 of 5 pages, 5 pictures/);
+  const report = /Report in (.*)\n$/.exec(out)?.[1] ?? '';
+  assert.equal((await readFile(report, 'utf8')).match(/<img /g)?.length, 2);
   assert.equal(err, '');
 });
 

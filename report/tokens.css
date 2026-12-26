@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light dark;
+
+  --background: #e9ebee;
+  --surface: #ffffff;
+  --text: #1c2530;
+  --muted: #55606d;
+  --line: #c3c9d1;
+  --control: #747e8b;
+  --accent: #1d5c96;
+  --on-accent: #ffffff;
+  --change: #c43d0c;
+  --change-halo: #ffffff;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --size-control: 32px;
+  --size-target: 48px;
+  --size-index: 17rem;
+  --size-page: 100rem;
+  --size-text: 45rem;
+  --size-list: 16rem;
+
+  --face: system-ui, sans-serif;
+  --code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --type-small: 0.875rem;
+  --type-body: 1rem;
+  --type-head: 1.25rem;
+  --type-title: 1.75rem;
+  --weight-strong: 600;
+  --leading-body: 1.5;
+  --leading-head: 1.25;
+
+  --line-width: 1px;
+  --mark-width: 2px;
+  --radius: 4px;
+  --radius-large: 8px;
+  --layer-sticky: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #14181d;
+    --surface: #1f252c;
+    --text: #e4e8ec;
+    --muted: #a5afba;
+    --line: #3a444f;
+    --control: #8b96a3;
+    --accent: #8dc0ee;
+    --on-accent: #10202f;
+    --change: #ff8a5c;
+    --change-halo: #14181d;
+  }
+}

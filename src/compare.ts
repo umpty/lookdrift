@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { align, type Run } from './align.ts';
+import { align, longestRising, type Run } from './align.ts';
 import type { Picture } from './png.ts';
 import { area, around, grow, near, type Rect } from './rect.ts';
 
@@ -12,15 +12,25 @@ export interface Change {
   readonly after: Rect;
 }
 
+/** A row where the same thing begins in both pictures. */
+export interface Hint {
+  readonly x: number;
+  readonly width: number;
+  readonly before: number;
+  readonly after: number;
+}
+
 const ignored = 0;
 const cell = 8;
 const cellGap = 2;
 const joinGap = 12;
 const widestGap = 200;
-const fewChanges = 8;
+const fewChanges = 12;
+const mixedGap = 90;
 const clear = 3;
 const faintCells = (cell * cell) / 2;
 const narrowestGutter = 8;
+const flimsy = 2;
 const deepest = 7;
 const perChange = 200;
 const smallShare = 0.1;
@@ -28,6 +38,7 @@ const smallShare = 0.1;
 interface Part {
   readonly picture: Picture;
   readonly rect: Rect;
+  readonly hints?: readonly Hint[];
 }
 
 function pixel({ picture, rect }: Part, x: number, y: number): number {
@@ -48,7 +59,7 @@ function step(one: number, other: number): number {
 
 function cut(part: Part, x: number, y: number, width: number, height: number): Part {
   return {
-    picture: part.picture,
+    ...part,
     rect: { x: part.rect.x + x, y: part.rect.y + y, width, height },
   };
 }
@@ -93,6 +104,39 @@ function numbered(a: number[], b: number[]): [Uint32Array, Uint32Array] {
     return known;
   };
   return [Uint32Array.from(a, number), Uint32Array.from(b, number)];
+}
+
+/** Aligns between the places where the same things begin. Undefined when there are none. */
+function alignByHints(
+  a: Part,
+  b: Part,
+  before: Uint32Array,
+  after: Uint32Array,
+): Run[] | undefined {
+  const places: [number, number][] = [];
+  for (const { x, width, before: from, after: to } of a.hints ?? []) {
+    const beside = x >= a.rect.x + a.rect.width || x + width <= a.rect.x;
+    const [one, other] = [from - a.rect.y, to - b.rect.y];
+    const inside = one > 0 && one < before.length && other > 0 && other < after.length;
+    if (inside && !beside) {
+      places.push([one, other]);
+    }
+  }
+  const rising = longestRising(places.sort(([one], [other]) => one - other));
+  if (rising.length === 0) {
+    return undefined;
+  }
+  const runs: Run[] = [];
+  let [from, to] = [0, 0];
+  for (const [one, other] of [...rising, [before.length, after.length] as const]) {
+    if (one > from && other > to) {
+      for (const run of align(before.subarray(from, one), after.subarray(to, other), 'all')) {
+        runs.push({ before: run.before + from, after: run.after + to, length: run.length });
+      }
+      [from, to] = [one, other];
+    }
+  }
+  return runs;
 }
 
 /** The stretches between the runs, as pairs of a start and a length on each side. */
@@ -238,12 +282,22 @@ function byLines(a: Part, b: Part, axis: Axis, depth: number): Change[][] {
   const [before, after] = numbered(one.keys, other.keys);
   const empty = one.plain.length === 0 || other.plain.length === 0;
   const onlyRoom = !one.plain.includes(false) && !other.plain.includes(false);
-  const ways = [align(before, after, 'all'), align(before, after, 'unique')];
+  const all = align(before, after, 'all');
+  const firm = all.filter(
+    ({ before: from, length }) =>
+      length > flimsy || one.plain.slice(from, from + length).includes(false),
+  );
+  const hinted = axis === 'rows' ? alignByHints(a, b, before, after) : undefined;
+  const ways = [all, firm, align(before, after, 'unique'), ...(hinted ? [hinted] : [])];
   const useful = ways.filter((runs, index) => {
     const telling = runs.some((run) =>
       one.plain.slice(run.before, run.before + run.length).includes(false),
     );
-    return !empty && (telling || onlyRoom) && !(index > 0 && isDeepStrictEqual(runs, ways[0]));
+    return (
+      !empty &&
+      (telling || onlyRoom) &&
+      !ways.slice(0, index).some((other) => isDeepStrictEqual(runs, other))
+    );
   });
   return useful.map((runs) =>
     gaps(runs, before.length, after.length).flatMap(([from, length, to, size]) =>
@@ -395,14 +449,19 @@ function explain(a: Part, b: Part, depth: number): Change[] {
 
 /** Puts together what is close, and what is less close when there is much of it. */
 function join(changes: Change[]): Change[] {
-  let joined = joinWithin(changes, joinGap);
+  let joined = joinWithin(changes, joinGap, (one, other) => one.kind === other.kind);
   for (let gap = joinGap * 2; gap <= widestGap && joined.length > fewChanges; gap *= 2) {
-    joined = joinWithin(joined, gap);
+    const mixed = gap > mixedGap;
+    joined = joinWithin(joined, gap, (one, other) => mixed || one.kind === other.kind);
   }
   return joined;
 }
 
-function joinWithin(changes: Change[], gap: number): Change[] {
+function joinWithin(
+  changes: Change[],
+  gap: number,
+  alike: (one: Change, other: Change) => boolean,
+): Change[] {
   const joined: Change[] = [];
   for (const change of changes) {
     let whole = change;
@@ -412,6 +471,7 @@ function joinWithin(changes: Change[], gap: number): Change[] {
         other &&
         other.kind !== 'space' &&
         whole.kind !== 'space' &&
+        alike(other, whole) &&
         near(other.before, whole.before, gap) &&
         near(other.after, whole.after, gap);
       if (together) {
@@ -429,14 +489,63 @@ function joinWithin(changes: Change[], gap: number): Change[] {
   return joined;
 }
 
-/** Finds what differs between two pictures. What only moved, because of a change above or beside it, is not a change. */
-export function compare(before: Picture, after: Picture): Change[] {
+/** What went and what came in the same place is one thing that changed. */
+function replaced(changes: Change[], before: Picture, after: Picture): Change[] {
+  const swap = new Set<Kind>(['added', 'removed']);
+  const joined = joinWithin(
+    changes,
+    flimsy,
+    (one, other) => swap.has(one.kind) && swap.has(other.kind) && one.kind !== other.kind,
+  );
+  return joined.flatMap((change) =>
+    changes.includes(change)
+      ? [change]
+      : explain(
+          { picture: before, rect: change.before },
+          { picture: after, rect: change.after },
+          deepest - 1,
+        ),
+  );
+}
+
+/** Takes away the empty columns that a change has on both sides of it. */
+function tighten(change: Change, before: Picture, after: Picture): Change {
+  if (change.kind !== 'changed' || change.before.width !== change.after.width) {
+    return change;
+  }
+  const a: Part = { picture: before, rect: change.before };
+  const b: Part = { picture: after, rect: change.after };
+  const [one, other] = [lines(a, 'columns').plain, lines(b, 'columns').plain];
+  const empty = one.map((plain, x) => plain && other[x] && pixel(a, x, 0) === pixel(b, x, 0));
+  const left = empty.indexOf(false);
+  const right = empty.lastIndexOf(false) + 1;
+  const narrow = (rect: Rect) => ({ ...rect, x: rect.x + left, width: right - left });
+  return left < 0
+    ? change
+    : { kind: 'changed', before: narrow(change.before), after: narrow(change.after) };
+}
+
+/** What the comparison may know besides the pictures. */
+export interface Help {
+  readonly hints: readonly Hint[];
+  /** Whether a change is a consequence that is not worth telling. */
+  readonly isNothing: (change: Change) => boolean;
+}
+
+/**
+ * Finds what differs between two pictures. What only moved, because of a change above or beside it,
+ * is not a change.
+ */
+export function compare(before: Picture, after: Picture, help?: Help): Change[] {
   const width = Math.min(before.width, after.width);
   const left = (picture: Picture): Part => ({
     picture,
     rect: { x: 0, y: 0, width, height: picture.height },
+    ...(help && { hints: help.hints }),
   });
-  const changes = join(explain(left(before), left(after), 0));
+  const found = replaced(explain(left(before), left(after), 0), before, after);
+  const real = help ? found.filter((change) => !help.isNothing(change)) : found;
+  const changes = join(real).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({
       x: width,

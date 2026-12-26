@@ -32,6 +32,7 @@ added  main div.banner
   webkit / 390 / light, dark, 390x80 at 0,60
 
 2 differences on 12 of 40 pages, 720 pictures
+Report in lookdrift.html
 ```
 
 ## Development

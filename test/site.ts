@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type RequestListener } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -55,7 +56,13 @@ export async function lookdrift(
   environment: Record<string, string> = {},
 ): Promise<Ran> {
   let [out, err] = ['', ''];
-  const status = await run([...args], {
+  const all = [...args];
+  if (args[0] === 'compare' && !args.includes('--report')) {
+    const directory = await mkdtemp(join(tmpdir(), 'lookdrift-test-'));
+    all.push('--report', join(directory, 'report.html'));
+    process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
+  }
+  const status = await run(all, {
     out: { write: (text) => (out += text) },
     err: { write: (text) => (err += text) },
     environment,

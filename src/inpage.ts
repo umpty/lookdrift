@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
-/** An element as `[x, y, width, height, name]`, in the order of the document. */
-export type Box = readonly [number, number, number, number, string];
+/** An element as `[x, y, width, height, name, content]`, in the order of the document. `content` stands for its text or picture. */
+export type Box = readonly [number, number, number, number, string, number];
 
 export interface Link {
   readonly address: string;
@@ -114,6 +114,14 @@ export function links(): Link[] {
 /** Where every element is, so that a change can be named. */
 export function elements(most: number): Box[] {
   const found: Box[] = [];
+  const exact = (length: number) => Math.round(length * 100) / 100;
+  const sum = (text: string) => {
+    let value = 0;
+    for (let at = 0; at < text.length; at++) {
+      value = (Math.imul(value, 31) + text.charCodeAt(at)) | 0;
+    }
+    return value;
+  };
   for (const element of document.querySelectorAll('body *')) {
     const { left, top, width, height } = element.getBoundingClientRect();
     if (width < 1 || height < 1 || element.parentElement?.closest('svg')) {
@@ -122,12 +130,15 @@ export function elements(most: number): Box[] {
     const kind = element.localName.slice(0, 40);
     const own = element.id || element.classList[0] || '';
     const name = own === '' ? kind : `${kind}${element.id ? '#' : '.'}${own.slice(0, 60)}`;
+    const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+    const picture = element instanceof HTMLImageElement ? element.currentSrc : '';
     found.push([
-      Math.round(left + window.scrollX),
-      Math.round(top + window.scrollY),
-      Math.round(width),
-      Math.round(height),
+      exact(left + window.scrollX),
+      exact(top + window.scrollY),
+      exact(width),
+      exact(height),
       name,
+      sum(texts.map((node) => node.nodeValue).join('\n') + picture),
     ]);
     if (found.length >= most) {
       break;

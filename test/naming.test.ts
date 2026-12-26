@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nameElement } from '../src/comparison.ts';
+import { findElement } from '../src/comparison.ts';
 import type { Box, Link } from '../src/inpage.ts';
 import { follow, isLocal, type LeftOut } from '../src/pages.ts';
 import { parseRobots } from '../src/robots.ts';
 
 const boxes: Box[] = [
-  [0, 0, 1000, 60, 'header'],
-  [0, 0, 1000, 60, 'nav.bar'],
-  [900, 10, 80, 40, 'a.login'],
-  [0, 60, 1000, 900, 'main'],
+  [0, 0, 1000, 60, 'header', 0],
+  [0, 0, 1000, 60, 'nav.bar', 0],
+  [900, 10, 80, 40, 'a.login', 0],
+  [0, 60, 1000, 900, 'main', 0],
 ];
 
 test('names the smallest element around a change, and where it is', () => {
   const name = (x: number, y: number, width: number, height: number) =>
-    nameElement(boxes, { x, y, width, height });
+    findElement(boxes, { x, y, width, height }).name;
   assert.equal(name(910, 20, 30, 12), 'header a.login');
   assert.equal(name(100, 20, 30, 12), 'header nav.bar');
   assert.equal(name(100, 200, 30, 12), 'main');

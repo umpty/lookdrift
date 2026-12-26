@@ -1,4 +1,5 @@
 import type { Outcome } from './comparison.ts';
+import { count } from './count.ts';
 import type { LeftOut } from './pages.ts';
 import type { Result } from './session.ts';
 import type { Look } from './settings.ts';
@@ -43,6 +44,26 @@ export class Summary {
     }
   }
 
+  /** Puts the pages in the order they were found in. They are done in another one. */
+  sort(paths: readonly string[]): void {
+    const order = new Map(paths.map((path, at) => [path, at]));
+    const place = (path: string) => order.get(path) ?? order.size;
+    for (const { places } of this.differences.values()) {
+      places.sort((one, other) => place(one.path) - place(other.path));
+    }
+    const differences = [...this.differences].sort(
+      ([, one], [, other]) => place(one.places[0]?.path ?? '') - place(other.places[0]?.path ?? ''),
+    );
+    this.differences.clear();
+    for (const [key, difference] of differences) {
+      this.differences.set(key, difference);
+    }
+    for (const [what, { paths: some }] of this.unchecked) {
+      const sorted = [...some].sort((one, other) => place(one) - place(other));
+      this.unchecked.set(what, { what, paths: new Set(sorted) });
+    }
+  }
+
   addLeftOut(leftOut: LeftOut): void {
     for (const [reason, paths] of leftOut) {
       for (const path of paths) {
@@ -61,10 +82,10 @@ export class Summary {
     for (const { kind, element, before, after } of outcome.changes) {
       this.differing.add(path);
       const { width, height, x, y } = kind === 'removed' ? before : after;
-      const grown = after.height - before.height;
+      const grown = after.height - before.height || after.width - before.width;
       const size =
         kind === 'space'
-          ? `${Math.abs(grown)} pixels ${grown > 0 ? 'more' : 'less'} at ${y}`
+          ? `${count(Math.abs(grown), 'pixel')} ${grown > 0 ? 'more' : 'less'} at ${x},${y}`
           : `${width}x${height} at ${x},${y}`;
       this.#difference(kind, element, { path, ...(look && { look }), size });
     }

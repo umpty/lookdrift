@@ -1,4 +1,5 @@
 import { visible } from './address.ts';
+import { count } from './count.ts';
 import type { Colour } from './options.ts';
 import { type Look, looks, type Settings } from './settings.ts';
 import type { Difference, Summary } from './summary.ts';
@@ -14,10 +15,6 @@ export function useColour(
     return colour === 'always';
   }
   return terminal && !environment['NO_COLOR'] && environment['TERM'] !== 'dumb';
-}
-
-export function count(number: number, one: string, many = `${one}s`): string {
-  return `${number.toLocaleString('en-US')} ${number === 1 ? one : many}`;
 }
 
 function some(paths: Iterable<string>): string {
@@ -50,7 +47,7 @@ function difference(
   if (seen.length > 0) {
     const sizes = new Set(places.flatMap(({ size }) => size ?? []));
     const [size] = sizes;
-    lines.push(`  ${where(seen, settings)}${size ? `, ${size}` : ''}`);
+    lines.push(`  ${where(seen, settings)}, ${sizes.size > 1 ? 'such as ' : ''}${size}`);
   }
   return `${lines.join('\n')}\n`;
 }

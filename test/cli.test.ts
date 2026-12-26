@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { openSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { devNull } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { folder, page, quick, site, temporary } from './site.ts';
 
@@ -72,6 +72,23 @@ test('says how to install a browser that is missing, and installs it', async (t)
   const [, advice = ''] = command.exec(missing.stderr) ?? assert.fail(missing.stderr);
   const { status, stderr } = run(...advice.split(' '), '--browsers', 'chromium');
   assert.equal(status, 0, stderr);
+});
+
+test('writes the report into the current folder when there is something to show', async (t) => {
+  const before = await folder(t, { 'index.html': page('One') });
+  const after = await folder(t, { 'index.html': page('Two') });
+  const place = await temporary(t);
+  const compare = (...sides: string[]) =>
+    spawnSync(process.execPath, [resolve('src/cli.ts'), 'compare', ...quick, ...sides], {
+      encoding: 'utf8',
+      cwd: place,
+    });
+  assert.equal(compare(before, before).status, 0);
+  assert.deepEqual(await readdir(place), []);
+  const { status, stdout } = compare(before, after);
+  assert.equal(status, 1);
+  assert.match(stdout, /Report in lookdrift\.html\n$/);
+  assert.deepEqual(await readdir(place), ['lookdrift.html']);
 });
 
 test('leaves nothing behind when it is stopped', {

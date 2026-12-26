@@ -49,6 +49,8 @@ const topics: Record<Topic, string> = {
 widths, schemes, locale and hidden elements are used again.
 ${taking}
 output:
+  --report <file>       write the pictures of the differences as one page
+                        (lookdrift.html, when there are differences)
   --json                one JSON object per line on stdout
 ${output}
 exit codes: 0 no differences, 1 differences, 2 wrong usage, 3 not finished

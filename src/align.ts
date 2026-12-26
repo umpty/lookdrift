@@ -29,7 +29,8 @@ function uniquePairs(a: Uint32Array, b: Uint32Array, inA: Span, inB: Span): [num
   return [...partner].filter(([, j]) => j !== twice).sort(([one], [other]) => one - other);
 }
 
-function longestRising(pairs: [number, number][]): [number, number][] {
+/** The longest choice of pairs in which both sides rise. The first side has to rise already. */
+export function longestRising(pairs: readonly [number, number][]): [number, number][] {
   const tails: number[] = [];
   const previous: number[] = [];
   for (const [index, [, value]] of pairs.entries()) {
@@ -99,7 +100,7 @@ export function align(a: Uint32Array, b: Uint32Array, how: 'unique' | 'all'): Ru
       runs.push({ before, after, length });
     }
   };
-  const visit = (inA: Span, inB: Span): void => {
+  const visit = (inA: Span, inB: Span, inner: boolean): void => {
     const start = { a: inA.from, b: inB.from };
     while (inA.from < inA.to && inB.from < inB.to && a[inA.from] === b[inB.from]) {
       inA.from++;
@@ -113,15 +114,18 @@ export function align(a: Uint32Array, b: Uint32Array, how: 'unique' | 'all'): Ru
     }
     const tail = { before: inA.to, after: inB.to, length: end - inA.to };
     if (inA.from < inA.to && inB.from < inB.to) {
-      const anchors = longestRising(uniquePairs(a, b, inA, inB));
+      // In a part of a list with repetitions, being there once is chance. The table knows better.
+      const small = (inA.to - inA.from) * (inB.to - inB.from) <= mostSteps;
+      const unique = inner && (small || how === 'unique') ? [] : uniquePairs(a, b, inA, inB);
+      const anchors = longestRising(unique);
       if (anchors.length > 0) {
         let from = { a: inA.from, b: inB.from };
         for (const [i, j] of anchors) {
-          visit({ from: from.a, to: i }, { from: from.b, to: j });
+          visit({ from: from.a, to: i }, { from: from.b, to: j }, true);
           add(i, j, 1);
           from = { a: i + 1, b: j + 1 };
         }
-        visit({ from: from.a, to: inA.to }, { from: from.b, to: inB.to });
+        visit({ from: from.a, to: inA.to }, { from: from.b, to: inB.to }, true);
       } else if (how === 'all') {
         for (const [i, j] of commonByTable(a, b, inA, inB)) {
           add(i, j, 1);
@@ -130,6 +134,6 @@ export function align(a: Uint32Array, b: Uint32Array, how: 'unique' | 'all'): Ru
     }
     add(tail.before, tail.after, tail.length);
   };
-  visit({ from: 0, to: a.length }, { from: 0, to: b.length });
+  visit({ from: 0, to: a.length }, { from: 0, to: b.length }, false);
   return runs;
 }

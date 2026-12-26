@@ -15,7 +15,8 @@
     "lookdrift": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "report"
   ],
   "dependencies": {
     "playwright-core": "^1.66.1"

@@ -38,6 +38,8 @@ export type Command =
       readonly kind: 'compare';
       readonly before: string;
       readonly after: string;
+      /** Undefined when the user named no file. */
+      readonly report: string | undefined;
       readonly json: boolean;
       readonly shared: Shared;
     }
@@ -235,6 +237,7 @@ function parseTopic(topic: Topic, args: string[]): Command {
     const options = {
       ...everywhere,
       ...taking,
+      report: { type: 'string' },
       json: { type: 'boolean' },
     } as const;
     const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
@@ -242,10 +245,14 @@ function parseTopic(topic: Topic, args: string[]): Command {
       return { kind: 'version' };
     }
     const [before = '', after = ''] = named(positionals, ['before', 'after']);
+    if (values.report === '') {
+      throw new UsageError('--report takes the name of a file');
+    }
     return {
       kind: 'compare',
       before,
       after,
+      report: values.report,
       json: values.json ?? false,
       shared: toShared(values),
     };

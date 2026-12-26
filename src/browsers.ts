@@ -17,6 +17,7 @@ function explain(name: BrowserName, reason: string): string {
 /** Starts each browser once, when it is needed for the first time, and again when it stopped by itself. */
 export class Browsers {
   readonly #running = new Map<BrowserName, Promise<Browser>>();
+  #closed = false;
 
   get(name: BrowserName): Promise<Browser> {
     const before = this.#running.get(name)?.catch(() => undefined) ?? Promise.resolve(undefined);
@@ -26,6 +27,9 @@ export class Browsers {
   }
 
   async #start(name: BrowserName): Promise<Browser> {
+    if (this.#closed) {
+      throw new BrowserError('the run was ended');
+    }
     const playwright = await import('playwright-core');
     try {
       return await playwright[name].launch({
@@ -41,6 +45,7 @@ export class Browsers {
   }
 
   async close(): Promise<void> {
+    this.#closed = true;
     const all = [...this.#running.values()];
     this.#running.clear();
     await Promise.allSettled(all.map(async (starting) => (await starting).close()));

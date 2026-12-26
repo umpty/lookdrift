@@ -2,11 +2,13 @@ import { createRequire } from 'node:module';
 import { visible } from './address.ts';
 import { BrowserError, Browsers } from './browsers.ts';
 import { drawCard, drawsTheSame } from './card.ts';
+import { count } from './count.ts';
 import { type Keyring, readKeyring } from './credentials.ts';
 import { help } from './help.ts';
 import { type Command, parseCommand, type Shared, toSettings, UsageError } from './options.ts';
 import { follow, type LeftOut } from './pages.ts';
 import { PngError } from './png.ts';
+import { Report, ReportError } from './report.ts';
 import { fits } from './robots.ts';
 import { compareSites, type Progress, type Result } from './session.ts';
 import type { Settings } from './settings.ts';
@@ -16,7 +18,7 @@ import { type Snapshot, SnapshotError, SnapshotWriter } from './snapshot.ts';
 import { goLive, identify, type Live, type Source } from './source.ts';
 import { Summary } from './summary.ts';
 import { takeSite } from './taking.ts';
-import { count, describe, describeUnchecked, useColour } from './text.ts';
+import { describe, describeUnchecked, useColour } from './text.ts';
 
 interface Output {
   write(text: string): unknown;
@@ -55,8 +57,8 @@ export async function run(args: string[], world: World): Promise<number> {
       err.write(`lookdrift: ${visible(error.message)}\n${usage}\n`);
       return wrongUsage;
     }
-    if (error instanceof SnapshotError || error instanceof BrowserError) {
-      err.write(`lookdrift: ${error.message}\n`);
+    if ([SnapshotError, BrowserError, ReportError].some((kind) => error instanceof kind)) {
+      err.write(`lookdrift: ${error instanceof Error ? error.message : ''}\n`);
       return unfinished;
     }
     if (error instanceof PngError) {
@@ -225,7 +227,7 @@ async function checkMachine(snapshot: Snapshot, browsers: Browsers, name: string
 }
 
 async function compareCommand(
-  { before: first, after: second, json, shared }: Command & { kind: 'compare' },
+  { before: first, after: second, report: file, json, shared }: Command & { kind: 'compare' },
   world: World,
 ): Promise<number> {
   const before = await identify(first);
@@ -264,8 +266,9 @@ async function compareCommand(
     return lost;
   };
   const summary = new Summary();
+  const report = new Report();
   const show = progressLine(world, shared);
-  await compareSites(
+  const paths = await compareSites(
     {
       before: side,
       after: newLive.side,
@@ -295,12 +298,14 @@ async function compareCommand(
     async (result, progress) => {
       show(progress);
       summary.add(result);
+      report.add(result);
       if (json) {
         world.out.write(`${JSON.stringify(toJson(result))}\n`);
       }
     },
   );
   summary.addLeftOut(leftOut);
+  summary.sort(paths);
   if (!json) {
     world.out.write(
       describe(
@@ -311,6 +316,23 @@ async function compareCommand(
     );
   }
   world.err.write(describeUnchecked(summary));
+  if (file !== undefined || summary.differences.size > 0) {
+    const site = (source: Source) => (source.kind === 'site' ? source.address : undefined);
+    const name = file ?? 'lookdrift.html';
+    await report.write(name, summary, settings, {
+      before: {
+        name:
+          before.kind === 'snapshot'
+            ? `${before.name}, pictures of ${before.snapshot.manifest.source}`
+            : before.name,
+        site: site(before),
+      },
+      after: { name: after.name, site: site(after) },
+    });
+    if (!json && !shared.quiet) {
+      world.out.write(`Report in ${visible(name)}\n`);
+    }
+  }
   if (summary.differences.size > 0) {
     return differs;
   }

@@ -153,11 +153,10 @@ function parseManifest(content: string): Manifest {
 }
 
 function readBox(value: unknown): Box {
-  const [x, y, width, height, name] = Array.isArray(value) ? value : damaged();
-  const place = [x, y, width, height].map((side) =>
-    typeof side === 'number' && Number.isFinite(side) ? side : damaged(),
-  );
-  return [place[0] ?? 0, place[1] ?? 0, place[2] ?? 0, place[3] ?? 0, text(name)];
+  const [x, y, width, height, name, content] = Array.isArray(value) ? value : damaged();
+  const finite = (side: unknown) =>
+    typeof side === 'number' && Number.isFinite(side) ? side : damaged();
+  return [finite(x), finite(y), finite(width), finite(height), text(name), finite(content)];
 }
 
 export function pictureName(number: number, { browser, width, scheme }: Look): string {

@@ -1,11 +1,13 @@
 import { type Change, compare, without } from './compare.ts';
+import { hintsFrom, pairElements, roundingFilter } from './elements.ts';
 import type { Box } from './inpage.ts';
 import { decodePng, type Picture } from './png.ts';
-import type { Rect } from './rect.ts';
+import { around, type Rect } from './rect.ts';
+
 import type { Look } from './settings.ts';
 import { rectsOf, type Side, type Taken, type Visit } from './side.ts';
 
-interface NamedChange extends Change {
+export interface NamedChange extends Change {
   /** The element that changed, such as `header a.login`. */
   readonly element: string;
 }
@@ -29,6 +31,7 @@ export type Outcome =
   | { readonly kind: 'failed'; readonly reason: string };
 
 const rounds = 2;
+const smallElement = 100_000;
 const mostUnsteady = 0.5;
 const landmarks = /^(header|nav|main|footer|aside|dialog|form)\b/;
 
@@ -39,25 +42,28 @@ interface Seen {
 
 function holds([x, y, width, height]: Box, rect: Rect): boolean {
   return (
-    x <= rect.x &&
-    y <= rect.y &&
-    x + width >= rect.x + rect.width &&
-    y + height >= rect.y + rect.height
+    x < rect.x + 1 &&
+    y < rect.y + 1 &&
+    x + width > rect.x + rect.width - 1 &&
+    y + height > rect.y + rect.height - 1
   );
 }
 
-/** Names the smallest element around a change, after the part of the page it is in. */
-export function nameElement(elements: readonly Box[], rect: Rect): string {
+/** The smallest element around an area, and its name after the part of the page it is in. */
+export function findElement(
+  elements: readonly Box[],
+  rect: Rect,
+): { readonly name: string; readonly box?: Box } {
   const around = elements.filter((box) => holds(box, rect));
-  const smallest = around.reduce<Box | undefined>(
-    (best, box) => (best && best[2] * best[3] < box[2] * box[3] ? best : box),
+  const box = around.reduce<Box | undefined>(
+    (best, one) => (best && best[2] * best[3] < one[2] * one[3] ? best : one),
     undefined,
   );
-  if (!smallest) {
-    return 'page';
+  if (!box) {
+    return { name: 'page' };
   }
-  const landmark = around.find((box) => landmarks.test(box[4]) && box !== smallest);
-  return landmark ? `${landmark[4]} ${smallest[4]}` : smallest[4];
+  const landmark = around.find((one) => landmarks.test(one[4]) && one !== box);
+  return { name: landmark ? `${landmark[4]} ${box[4]}` : box[4], box };
 }
 
 /** The part of a picture that is not compared, from 0 to 1. */
@@ -65,14 +71,32 @@ function share({ pixels }: Picture): number {
   return pixels.reduce((count, value) => (value === 0 ? count + 1 : count), 0) / pixels.length;
 }
 
+/** Gives each change the name of its element. What changed in one small element is one change. */
 function named(changes: readonly Change[], before: Taken, after: Taken): NamedChange[] {
-  return changes.map((change) => ({
-    ...change,
-    element:
-      change.kind === 'removed'
-        ? nameElement(before.elements, change.before)
-        : nameElement(after.elements, change.after),
-  }));
+  const found: NamedChange[] = [];
+  const small = new Map<Box, number>();
+  for (const change of changes) {
+    const removed = change.kind === 'removed';
+    const { name, box } = removed
+      ? findElement(before.elements, change.before)
+      : findElement(after.elements, change.after);
+    const at = box && small.get(box);
+    const known = at === undefined ? undefined : found[at];
+    if (at !== undefined && known) {
+      found[at] = {
+        kind: known.kind === change.kind ? change.kind : 'changed',
+        before: around(known.before, change.before),
+        after: around(known.after, change.after),
+        element: name,
+      };
+      continue;
+    }
+    if (box && change.kind !== 'space' && box[2] * box[3] <= smallElement) {
+      small.set(box, found.length);
+    }
+    found.push({ ...change, element: name });
+  }
+  return found;
 }
 
 function pictureOf(taken: Taken): Seen {
@@ -134,6 +158,11 @@ export async function comparePage(
   if (!a || !b) {
     return { kind: 'failed', reason: 'the browser gave no picture' };
   }
+  const pairs = pairElements(one.elements, other.elements);
+  const help = {
+    hints: hintsFrom(pairs),
+    isNothing: roundingFilter(a.picture, b.picture, one.elements, other.elements, pairs),
+  };
   const areas = { before: [...one.unsteady], after: [...other.unsteady] };
   let changes: Change[] = [];
   let unsteady = 0;
@@ -142,7 +171,7 @@ export async function comparePage(
       without(a.picture, areas.before),
       without(b.picture, areas.after),
     ] as const;
-    changes = compare(...steadyParts);
+    changes = compare(...steadyParts, help);
     unsteady = Math.max(...steadyParts.map(share));
     const steady = round > 0 && areas.before.length + areas.after.length === 0;
     if (changes.length === 0 || round === rounds || steady) {
