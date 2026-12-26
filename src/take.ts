@@ -37,6 +37,7 @@ const openTime = 30 * second;
 const loadTime = 15 * second;
 const quietTime = 8 * second;
 const drawTime = 3 * second;
+const frameTime = 5 * second;
 const wholeTime = 90 * second;
 const settled = 150;
 const steadyTries = 8;
@@ -176,7 +177,7 @@ class PageTime {
   async run(steps: readonly number[]): Promise<void> {
     for (const step of steps) {
       await within(quietTime, this.#page.clock.runFor(step));
-      await within(second, this.#page.evaluate(inpage.frame));
+      await within(frameTime, this.#page.evaluate(inpage.frame));
       await this.#traffic.quiet();
     }
   }
@@ -187,7 +188,7 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   const step = windowHeight(width);
   for (let top = 0; top < tallest; top += step) {
     const more = await page.evaluate(inpage.scrollDown, top);
-    await within(second, page.evaluate(inpage.frame));
+    await within(frameTime, page.evaluate(inpage.frame));
     await within(quietTime, page.clock.runFor(scrollTime));
     if (!more) {
       break;
