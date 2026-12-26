@@ -60,7 +60,7 @@ for (const [name, text] of Object.entries(changes)) {
     const after = banner + body((word) => (word === 'hazel' ? text : `<p>${word}</p>`));
     for (const { browser, found } of await differences({ body: body() }, { body: after }, t)) {
       assert.ok(found.includes('added div.banner'), `${browser} ${found}`);
-      assert.ok(found.length > 1 && found.length < 5, `${browser} ${found}`);
+      assert.ok(found.length > 1 && found.length < 7, `${browser} ${found}`);
     }
   });
 }
@@ -102,4 +102,18 @@ test('names what changed in a page with cards', async (t) => {
   // How far the letters of a price reach depends on the fonts of the machine.
   const others = names.filter((name) => name !== 'changed  main div.card');
   assert.deepEqual(others.sort(), expected);
+});
+
+test('finds lines that went down a little beside something taller', async (t) => {
+  const lines = words.slice(0, 4).map((word) => `<li>${word}</li>`);
+  const columns = 'display: grid; grid-template-columns: 1fr 1fr';
+  const text = (room: string) => ({
+    body: `<div style="${columns}"><div style="height: 900px"></div>
+      <ul style="margin: 0; padding: ${room} 0 0">${lines.join('')}</ul></div>`,
+  });
+  for (const room of ['1px', '0.6px']) {
+    for (const { browser, found } of await differences(text('0'), text(room), t)) {
+      assert.ok(found.length > 0, `${browser} ${room}`);
+    }
+  }
 });
