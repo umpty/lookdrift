@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-/** An element as `[x, y, width, height, name, content]`, in the order of the document. `content` stands for its text or picture. */
+/** An element as `[x, y, width, height, name, content]`, in the order of the document. `content` stands for its text or picture and its colours. */
 export type Box = readonly [number, number, number, number, string, number];
 
 export interface Link {
@@ -178,13 +178,19 @@ export function elements(most: number): Box[] {
     const name = own === '' ? kind : `${kind}${element.id ? '#' : '.'}${own.slice(0, 60)}`;
     const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
     const picture = element instanceof HTMLImageElement ? element.currentSrc : '';
+    const style = getComputedStyle(element);
+    const paint = [
+      ...[style.color, style.backgroundColor, style.backgroundImage, style.borderColor],
+      ...[style.borderStyle, style.boxShadow, style.opacity, style.fontFamily, style.fontWeight],
+      ...[style.textDecoration, style.visibility, style.transform, style.filter],
+    ];
     found.push([
       exact(left + window.scrollX),
       exact(top + window.scrollY),
       exact(width),
       exact(height),
       name,
-      sum(texts.map((node) => node.nodeValue).join('\n') + picture),
+      sum([...texts.map((node) => node.nodeValue), picture, ...paint].join('\n')),
     ]);
     if (found.length >= most) {
       break;
