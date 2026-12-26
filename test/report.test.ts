@@ -1,7 +1,11 @@
+/// <reference lib="dom" />
 import assert from 'node:assert/strict';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import axe from 'axe-core';
+import { Browsers } from '../src/browsers.ts';
 import type { Change } from '../src/compare.ts';
 import { toSettings } from '../src/options.ts';
 import { decodePng } from '../src/png.ts';
@@ -90,4 +94,35 @@ test('keeps a file that is not its own', async (t) => {
   const own = join(directory, 'report.html');
   await write(own, []);
   assert.match(await write(own, [result('/a', 'p')]), /1 difference/);
+});
+
+test('can be used by everybody, on a phone and a desk, in the light and in the dark', async (t) => {
+  const file = join(await temporary(t), 'report.html');
+  const broken = { path: '/x', outcome: { kind: 'failed', reason: 'no answer' } } as const;
+  const long = `main div.${'a-long-name-'.repeat(12)}`;
+  await write(file, [result('/a', 'main p'), result('/b', long, 0xff00ff00), broken]);
+  const browsers = new Browsers();
+  t.after(() => browsers.close());
+  for (const colorScheme of ['light', 'dark'] as const) {
+    for (const width of [320, 1440]) {
+      const browser = await browsers.get('chromium');
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme });
+      const complaints: string[] = [];
+      page.on('console', (message) => complaints.push(message.text()));
+      await page.goto(pathToFileURL(file).href);
+      await page.evaluate(axe.source);
+      const found: unknown = await page.evaluate(
+        "axe.run().then(({ violations }) => violations.map(({ id, nodes }) => id + ' ' + nodes[0].html))",
+      );
+      assert.deepEqual(found, [], `${colorScheme} ${width}`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.equal(wide, width);
+      assert.deepEqual(complaints, []);
+      const shown = () => page.locator('.pair').first().locator('figure:visible').count();
+      assert.equal(await shown(), 2);
+      await page.getByLabel('After', { exact: true }).check();
+      assert.equal(await shown(), 1);
+      await page.close();
+    }
+  }
 });

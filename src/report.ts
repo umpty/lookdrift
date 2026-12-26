@@ -202,7 +202,7 @@ ${notes(summary)}
   }
 }
 
-const views = `<form class="view"><fieldset><legend>View</legend>
+const views = `<form class="view" aria-label="View"><fieldset><legend>View</legend>
 <label><input type="radio" name="view" id="both" checked>Side by side</label>
 <label><input type="radio" name="view" id="before">Before</label>
 <label><input type="radio" name="view" id="after">After</label>
