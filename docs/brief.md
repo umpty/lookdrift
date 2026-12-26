@@ -25,7 +25,7 @@ The free tools ran in one container (Chromium, 1280 by 800, everything at its de
 | BackstopJS 6.3 | Used | Many widths from one configuration, a readable report | A list of addresses to maintain. Misses the pixel and the text colour, because it allows a difference of 0.1 percent. The restless page passes for the same reason. The banner fails the whole page | The report with old and new next to each other |
 | reg-cli 0.19, the comparison in reg-suit | Used | Finds all four changes, fast | Compares folders of pictures: taking them is up to you. The banner marks the whole page. The report needs its files around it | Nothing |
 | Lost Pixel | Read, its manual | Storybook and pages from one configuration | Archived in April 2026 | Nothing |
-| Percy | Read, its manual | Marks what caused a page to shift instead of everything below. Ignores what is unstable | A paid service that gets a copy of every page. Its browsers are not yours | Showing the cause of a shift |
+| Percy | Read, its manual | Marks what caused a page to shift instead of everything below, on pages of at most 5000 pixels and for shifts of at most 100. Learns what is unstable | A paid service that gets a copy of every page | Showing the cause of a shift, without those limits |
 | Reglance, page-regression-tester | Read, their manuals | Keep repeated images, block hosts, fix the time | Chromium by default, a list of pages. The second accepts 15 percent of difference | Keeping files between pictures |
 
 ## What makes this one worth using
