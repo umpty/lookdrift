@@ -14,15 +14,12 @@
   "bin": {
     "lookdrift": "dist/cli.js"
   },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "files": [
     "dist"
   ],
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@types/node": "^26.6.12",

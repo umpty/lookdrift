@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { nameElement } from '../src/comparison.ts';
+import type { Box, Link } from '../src/inpage.ts';
+import { follow, isLocal, type LeftOut } from '../src/pages.ts';
+import { parseRobots } from '../src/robots.ts';
+
+const boxes: Box[] = [
+  [0, 0, 1000, 60, 'header'],
+  [0, 0, 1000, 60, 'nav.bar'],
+  [900, 10, 80, 40, 'a.login'],
+  [0, 60, 1000, 900, 'main'],
+];
+
+test('names the smallest element around a change, and where it is', () => {
+  const name = (x: number, y: number, width: number, height: number) =>
+    nameElement(boxes, { x, y, width, height });
+  assert.equal(name(910, 20, 30, 12), 'header a.login');
+  assert.equal(name(100, 20, 30, 12), 'header nav.bar');
+  assert.equal(name(100, 200, 30, 12), 'main');
+  assert.equal(name(100, 20, 30, 500), 'page');
+});
+
+test('keeps to robots.txt when it follows links', () => {
+  const site = new URL('https://example.com/');
+  const robots = parseRobots('User-agent: *\nDisallow: /closed', 'lookdrift');
+  const leftOut: LeftOut = new Map();
+  const links: Link[] = ['open', 'closed/a', 'open'].map((path) => ({
+    address: `https://example.com/${path}`,
+    acts: false,
+  }));
+  links.push({ address: 'https://example.com/order', acts: true });
+  assert.deepEqual(follow(links, site, robots, leftOut), ['/open']);
+  assert.deepEqual(
+    [...leftOut.values()].flatMap((paths) => [...paths]),
+    ['/closed/a', '/order'],
+  );
+});
+
+test('knows this machine', () => {
+  const local = ['localhost:3000', '127.0.0.1', '127.1.2.3', '[::1]:80', 'shop.localhost'];
+  const remote = ['example.com', '10.0.0.1', 'localhost.example.com', '127.0.0.1.example.com'];
+  assert.ok(local.every((host) => isLocal(new URL(`http://${host}/`))));
+  assert.ok(!remote.some((host) => isLocal(new URL(`http://${host}/`))));
+});

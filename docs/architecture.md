@@ -2,42 +2,71 @@
 
 ## Context
 
-What the program talks to: users, files, services, devices.
+lookdrift is a program that runs once and ends. It reads a folder, or asks a site for pages through a real browser, and writes text, a report and snapshots. It drives Chromium, Firefox and WebKit through Playwright, which starts them as processes of their own without a window. A folder is served by a small server on this machine for as long as the run takes.
 
 ## Components
 
 | Component | Responsible for | May depend on |
 |---|---|---|
-| | | |
+| `cli.ts`, `run.ts` | Signals, exit codes, the commands | Everything below |
+| `options.ts`, `credentials.ts`, `help.ts` | Turning arguments, files and environment into checked values | Nothing |
+| `source.ts`, `serve.ts` | What an argument means: a site, a folder that is served, a snapshot | Finding, sides |
+| `pages.ts`, `robots.ts`, `sitemap.ts`, `address.ts`, `ask.ts` | Finding the pages, and leaving out what is not ours to visit | Nothing |
+| `browsers.ts`, `take.ts`, `inpage.ts`, `cache.ts`, `noise.ts` | One picture of one page that holds still | Playwright |
+| `side.ts`, `snapshot.ts` | The two kinds of things that can be compared behind one interface | Taking, comparing |
+| `png.ts`, `align.ts`, `compare.ts`, `rect.ts` | The difference between two pictures. No files, no browser | Nothing |
+| `comparison.ts`, `session.ts`, `taking.ts` | Looking again when something differs, and working through the pages | Sides, comparing |
+| `summary.ts`, `text.ts` | Putting equal changes together and saying them | Results |
 
 ## Concurrency
 
-The one model the program uses: which threads or tasks exist, what each owns, how they communicate.
+One thread. `--jobs` pages are worked on at the same time, and both sides of a page together. Each picture has a browser context of its own, so nothing of one visit is left in the next. A browser is started once and shared.
 
 ## Data
 
-What is stored, where, in which format, and how the format is versioned.
+- A snapshot is a folder with `lookdrift.json`, for each picture a PNG file and a compressed list of where the elements are, and for each browser a card: a test picture that shows how the machine draws. `lookdrift.json` has a version. It is written in a folder beside its place and renamed when it is complete.
+- Files that a page loads are kept in memory during a run, at most 300 MB for each browser and side, so that a site is asked once for each and not for every width.
 
 ## Flows
 
-The paths that matter most, step by step.
+### A picture
+
+1. A new context: fixed language and time zone, the chosen width and scheme, no service workers.
+2. The clock of the page stands still from before its first script. `Math.random` starts from a fixed number. Requests for sound and film, for advertisements and for counting visitors are refused.
+3. The page loads. Time runs in fixed steps, and after each step the program waits until the page asks for nothing. In between it scrolls through the page, so that lazy pictures load and what appears on scrolling has appeared.
+4. The page goes back to its start. Fonts and pictures are awaited. A page that scrolls inside itself gets a window as tall as its content.
+5. Pictures are taken until two in a row are equal. If that does not happen, where they differ is remembered as unsteady.
+
+### A comparison
+
+1. Equal files are equal pictures.
+2. Otherwise rows are aligned the way a comparison of texts aligns lines. What is left between equal rows is split into columns where there is empty room, or aligned by column, and so on. Of all explanations the one with the smallest area wins.
+3. When something is left, both sides are taken again with nothing kept, up to two times. What differs between two takes of one side is left out on that side, and named. What still differs is the change.
+4. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
 
 ## Threats
 
 | Asset | Entry point | Trust boundary | Threat | Defence |
 |---|---|---|---|---|
-| | | | | |
+| Credentials | `--credentials`, `LOOKDRIFT_CREDENTIALS` | Program to site | Sent to another site, or shown in a message, a report or a snapshot | Bound to one origin, also after a redirect. A file that others can read is refused. Messages about credentials name the place and never the content. They are never part of a result |
+| The site | Links on its pages | Program to site | A visit that logs out, deletes or orders | Only addresses are opened, nothing is pressed or filled in. Links with a query, and paths that end in an action such as `logout` or `delete`, are not followed |
+| The site | The number of requests | Program to site | A small server is overloaded | Two pages at a time, each file once, `Crawl-delay` is respected |
+| Files of the user | The path of a snapshot | Arguments to files | Something else is overwritten | Only a folder with a snapshot is replaced, and only when asked |
+| Files of the user | Paths asked of the folder server | Browser to files | Files outside the folder are read | Listens on 127.0.0.1 only. The real path of each file has to be inside the folder |
+| The machine | A page with hostile scripts | Site to browser | Escape from the browser | The sandbox of the browser, as with any visit |
+| The terminal | Names of elements, addresses, reasons | Site to terminal | Escape codes, invisible characters | Written as codes |
+| Memory and time | Pages, sitemaps, robots.txt, snapshots | Site to program | Endless pages, compressed bombs, slow patterns | Limits on height, bytes, pages, time and depth. No pattern of a site is turned into a regular expression |
 
-Out of scope:
+Out of scope: what a page does inside the browser with the network it can reach. Point the program only at sites you would open yourself.
 
 ## Constraints
 
-Supported platforms and the reference machine that budgets are measured on.
+Linux, macOS and Windows with Node 26. Budgets are measured on a Linux worker of GitHub with 4 processors.
 
 | Budget | Target | Measured by |
 |---|---|---|
-| | | |
+| Those of the brief | [brief.md](brief.md#budgets) | `bench/` |
 
 ## Design tokens
 
-For a project with a screen: the file that defines them.
+`report/tokens.css`.

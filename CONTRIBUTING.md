@@ -13,3 +13,4 @@ runs the lint, tests and audit of CI. `make fmt` formats. A change is ready when
 - Node 26
 - make and jq
 - `make setup` installs the rest
+- `make test` downloads the three browsers. `BROWSERS=chromium` limits the download, but the tests need all three

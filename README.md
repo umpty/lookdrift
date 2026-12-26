@@ -10,22 +10,28 @@ Not released yet.
 
 ```sh
 npm install --global --allow-remote=root https://github.com/umpty/lookdrift/releases/latest/download/lookdrift.tgz
+lookdrift setup
 ```
 
-Run the same command again to update. As a library, with the version you want:
+It needs Node 26. `lookdrift setup` downloads Chromium, Firefox and WebKit. On Linux, `lookdrift setup --with-deps` also installs the system packages they need, as root.
 
-```sh
-npm install https://github.com/umpty/lookdrift/releases/download/v<version>/lookdrift-<version>.tgz
-```
-
-The newest version is on the [release page](https://github.com/umpty/lookdrift/releases/latest). From npm 12 on, the project that uses it needs `allow-remote=root` in its `.npmrc`.
+Run the same commands again to update.
 
 ## Usage
 
-```ts
-import { greet } from 'lookdrift';
+```sh
+lookdrift compare https://example.com http://localhost:3000
+```
 
-greet('world');
+```
+changed  header a.login
+  /  /about  /contact  and 9 more
+  in every browser and width, 52x14 at 1320,24
+added  main div.banner
+  /
+  webkit / 390 / light, dark, 390x80 at 0,60
+
+2 differences on 12 of 40 pages, 720 pictures
 ```
 
 ## Development

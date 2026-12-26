@@ -1,0 +1,173 @@
+import { type Change, compare, without } from './compare.ts';
+import type { Box } from './inpage.ts';
+import { decodePng, type Picture } from './png.ts';
+import type { Rect } from './rect.ts';
+import type { Look } from './settings.ts';
+import { rectsOf, type Side, type Taken, type Visit } from './side.ts';
+
+interface NamedChange extends Change {
+  /** The element that changed, such as `header a.login`. */
+  readonly element: string;
+}
+
+interface Pair {
+  readonly before: Picture;
+  readonly after: Picture;
+}
+
+export type Outcome =
+  | {
+      readonly kind: 'compared';
+      readonly changes: readonly NamedChange[];
+      /** How much of the picture changes by itself and was not compared, from 0 to 1. */
+      readonly unsteady: number;
+      readonly notes: readonly string[];
+      readonly pictures?: Pair;
+    }
+  | { readonly kind: 'added' | 'removed' | 'missing' }
+  | { readonly kind: 'answers'; readonly before: string; readonly after: string }
+  | { readonly kind: 'failed'; readonly reason: string };
+
+const rounds = 2;
+const mostUnsteady = 0.5;
+const landmarks = /^(header|nav|main|footer|aside|dialog|form)\b/;
+
+interface Seen {
+  readonly picture: Picture;
+  readonly taken: Taken;
+}
+
+function holds([x, y, width, height]: Box, rect: Rect): boolean {
+  return (
+    x <= rect.x &&
+    y <= rect.y &&
+    x + width >= rect.x + rect.width &&
+    y + height >= rect.y + rect.height
+  );
+}
+
+/** Names the smallest element around a change, after the part of the page it is in. */
+export function nameElement(elements: readonly Box[], rect: Rect): string {
+  const around = elements.filter((box) => holds(box, rect));
+  const smallest = around.reduce<Box | undefined>(
+    (best, box) => (best && best[2] * best[3] < box[2] * box[3] ? best : box),
+    undefined,
+  );
+  if (!smallest) {
+    return 'page';
+  }
+  const landmark = around.find((box) => landmarks.test(box[4]) && box !== smallest);
+  return landmark ? `${landmark[4]} ${smallest[4]}` : smallest[4];
+}
+
+/** The part of a picture that is not compared, from 0 to 1. */
+function share({ pixels }: Picture): number {
+  return pixels.reduce((count, value) => (value === 0 ? count + 1 : count), 0) / pixels.length;
+}
+
+function named(changes: readonly Change[], before: Taken, after: Taken): NamedChange[] {
+  return changes.map((change) => ({
+    ...change,
+    element:
+      change.kind === 'removed'
+        ? nameElement(before.elements, change.before)
+        : nameElement(after.elements, change.after),
+  }));
+}
+
+function pictureOf(taken: Taken): Seen {
+  return { picture: decodePng(taken.file), taken };
+}
+
+function taken(visit: Visit): Taken | undefined {
+  return visit.kind === 'taken' ? visit.taken : undefined;
+}
+
+function answers(before: Visit, after: Visit): Outcome {
+  const gone = [before, after].map(({ kind }) => kind === 'missing');
+  if (gone[0] && gone[1]) {
+    return { kind: 'missing' };
+  }
+  if (gone[0] || gone[1]) {
+    const other = gone[0] ? after : before;
+    if (other.kind === 'taken') {
+      return { kind: gone[0] ? 'added' : 'removed' };
+    }
+  }
+  const [one, other] = [before, after].map((visit) => {
+    if (visit.kind === 'taken') {
+      return 'shows a page';
+    }
+    return visit.kind === 'missing' ? 'is not there' : visit.reason;
+  });
+  const both = before.kind !== 'taken' && after.kind !== 'taken';
+  if (both && before.kind === 'elsewhere' && after.kind === 'elsewhere' && one === other) {
+    return { kind: 'missing' };
+  }
+  if (both || before.kind === 'failed') {
+    return { kind: 'failed', reason: one === other ? `${one}` : `before ${one}, after ${other}` };
+  }
+  return { kind: 'answers', before: `${one}`, after: `${other}` };
+}
+
+/**
+ * Compares two takes of a page. When they differ, each side that can be looked at again is, and
+ * what differs from itself is taken out: it says nothing about the change.
+ */
+export async function comparePage(
+  before: Side,
+  after: Side,
+  path: string,
+  look: Look,
+  first: readonly [Visit, Visit],
+): Promise<Outcome> {
+  const [one, other] = first.map(taken);
+  if (!one || !other) {
+    return answers(first[0], first[1]);
+  }
+  const notes = [...new Set([...one.notes, ...other.notes])];
+  if (one.file.equals(other.file)) {
+    return { kind: 'compared', changes: [], unsteady: 0, notes };
+  }
+  const seen = { before: [pictureOf(one)], after: [pictureOf(other)] };
+  const [a, b] = [seen.before[0], seen.after[0]];
+  if (!a || !b) {
+    return { kind: 'failed', reason: 'the browser gave no picture' };
+  }
+  const areas = { before: [...one.unsteady], after: [...other.unsteady] };
+  let changes: Change[] = [];
+  let unsteady = 0;
+  for (let round = 0; ; round++) {
+    const steadyParts = [
+      without(a.picture, areas.before),
+      without(b.picture, areas.after),
+    ] as const;
+    changes = compare(...steadyParts);
+    unsteady = Math.max(...steadyParts.map(share));
+    const steady = round > 0 && areas.before.length + areas.after.length === 0;
+    if (changes.length === 0 || round === rounds || steady) {
+      break;
+    }
+    const again = await Promise.all([
+      before.live ? before.again(path, look, round + 1) : undefined,
+      after.live ? after.again(path, look, round + 1) : undefined,
+    ]);
+    const [newBefore, newAfter] = again.map((visit) => visit && taken(visit));
+    if (newBefore) {
+      areas.before.push(...rectsOf(a.picture, decodePng(newBefore.file)));
+    }
+    if (newAfter) {
+      areas.after.push(...rectsOf(b.picture, decodePng(newAfter.file)));
+    }
+  }
+  if (changes.length === 0 && unsteady > mostUnsteady) {
+    return { kind: 'failed', reason: 'most of it changes by itself' };
+  }
+  return {
+    kind: 'compared',
+    changes: named(changes, one, other),
+    unsteady,
+    notes,
+    ...(changes.length > 0 && { pictures: { before: a.picture, after: b.picture } }),
+  };
+}
