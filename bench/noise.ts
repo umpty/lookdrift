@@ -81,7 +81,7 @@ for (const [number, address] of addresses.entries()) {
   const url = new URL(given.pathname + given.search, (await settle(given)) ?? given);
   const site = new URL('/', url);
   const path = url.pathname + url.search;
-  const place = { settings, site, robots: everything, credentials: undefined };
+  const place = { settings, site, robots: everything, credentials: undefined, isFolder: false };
   const side = () => new LiveSide({ ...place, browsers });
   const [before, after] = [side(), side()];
   for (const look of looks(settings)) {

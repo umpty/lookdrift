@@ -177,7 +177,7 @@ export async function isSnapshot(directory: string): Promise<boolean> {
 
 /** The pictures of a site that were taken before. */
 export class Snapshot implements Side {
-  readonly live = false;
+  readonly patience = 0;
   readonly manifest: Manifest;
   readonly #directory: string;
 

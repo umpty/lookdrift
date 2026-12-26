@@ -11,6 +11,8 @@ export interface Link {
 /**
  * Makes chance and the finer clocks repeat themselves. The clock that stands still counts a few real
  * milliseconds in `performance.now` and in the moments of its frames, and drawings follow those.
+ * A script that waits by asking for the time over and over would wait for ever, so each question
+ * takes a little time.
  */
 export function tame(): void {
   let seed = 0x2f6e2b1;
@@ -18,8 +20,22 @@ export function tame(): void {
     seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x297a2d39) | 0;
     return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32;
   };
-  const start = Date.now();
-  performance.now = () => Date.now() - start;
+  const perMillisecond = 2000;
+  const still = Date.now;
+  const start = still();
+  let [last, asked] = [start, 0];
+  const passed = () => {
+    const now = still();
+    asked = now === last ? asked + 1 : 0;
+    last = now;
+    return now - start + asked / perMillisecond;
+  };
+  performance.now = passed;
+  Date.now = () => start + Math.floor(passed());
+  window.Date = new Proxy(Date, {
+    construct: (target, values, self) =>
+      Reflect.construct(target, values.length === 0 ? [Date.now()] : values, self),
+  });
   window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 16);
   window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 }

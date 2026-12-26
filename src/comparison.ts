@@ -2,7 +2,7 @@ import { type Change, compare, without } from './compare.ts';
 import { hintsFrom, pairElements, roundingFilter } from './elements.ts';
 import type { Box } from './inpage.ts';
 import { decodePng, type Picture } from './png.ts';
-import { around, type Rect } from './rect.ts';
+import { area, around, near, type Rect } from './rect.ts';
 
 import type { Look } from './settings.ts';
 import { rectsOf, type Side, type Taken, type Visit } from './side.ts';
@@ -30,15 +30,12 @@ export type Outcome =
   | { readonly kind: 'answers'; readonly before: string; readonly after: string }
   | { readonly kind: 'failed'; readonly reason: string };
 
-const rounds = 2;
+/** After how many more looks a page that stays the same is believed to do so. */
+const believed = 1;
+const besideGap = 4;
 const smallElement = 100_000;
 const mostUnsteady = 0.5;
 const landmarks = /^(header|nav|main|footer|aside|dialog|form)\b/;
-
-interface Seen {
-  readonly picture: Picture;
-  readonly taken: Taken;
-}
 
 function holds([x, y, width, height]: Box, rect: Rect): boolean {
   return (
@@ -99,10 +96,6 @@ function named(changes: readonly Change[], before: Taken, after: Taken): NamedCh
   return found;
 }
 
-function pictureOf(taken: Taken): Seen {
-  return { picture: decodePng(taken.file), taken };
-}
-
 function taken(visit: Visit): Taken | undefined {
   return visit.kind === 'taken' ? visit.taken : undefined;
 }
@@ -134,9 +127,52 @@ function answers(before: Visit, after: Visit): Outcome {
   return { kind: 'answers', before: `${one}`, after: `${other}` };
 }
 
+/** One side of a comparison: its first take, its later ones, and where they differ from the first. */
+class Takes {
+  readonly #side: Side;
+  readonly first: Taken;
+  readonly pictures: Picture[];
+  readonly areas: Rect[];
+
+  constructor(side: Side, first: Taken) {
+    this.#side = side;
+    this.first = first;
+    this.pictures = [decodePng(first.file)];
+    this.areas = [...first.unsteady];
+  }
+
+  /** The first picture without what changes by itself. */
+  steady(picture: Picture): Picture {
+    return without(picture, this.areas);
+  }
+
+  async again(path: string, look: Look, round: number): Promise<void> {
+    const visit =
+      round <= this.#side.patience ? await this.#side.again(path, look, round) : undefined;
+    if (visit?.kind === 'taken') {
+      const picture = decodePng(visit.taken.file);
+      const [first = picture] = this.pictures;
+      this.areas.push(...rectsOf(first, picture));
+      this.pictures.push(picture);
+    }
+  }
+}
+
+/** Whether a change is at an area that changes by itself, and no larger than what that explains. */
+function isBeside(change: Change, before: readonly Rect[], after: readonly Rect[]): boolean {
+  const beside = [
+    ...before.filter((rect) => near(rect, change.before, besideGap)),
+    ...after.filter((rect) => near(rect, change.after, besideGap)),
+  ];
+  const explained = beside.reduce((sum, rect) => sum + area(rect), 0);
+  const size = Math.max(area(change.before), area(change.after));
+  return beside.length > 0 && (change.kind === 'space' || size <= explained);
+}
+
 /**
  * Compares two takes of a page. When they differ, each side that can be looked at again is, and
- * what differs from itself is taken out: it says nothing about the change.
+ * what differs from itself is taken out: it says nothing about the change. When one side looked
+ * once like the other, there is no change at all.
  */
 export async function comparePage(
   before: Side,
@@ -153,40 +189,32 @@ export async function comparePage(
   if (one.file.equals(other.file)) {
     return { kind: 'compared', changes: [], unsteady: 0, notes };
   }
-  const seen = { before: [pictureOf(one)], after: [pictureOf(other)] };
-  const [a, b] = [seen.before[0], seen.after[0]];
-  if (!a || !b) {
-    return { kind: 'failed', reason: 'the browser gave no picture' };
-  }
+  const [old, now] = [new Takes(before, one), new Takes(after, other)];
+  const [a, b] = [decodePng(one.file), decodePng(other.file)];
   const pairs = pairElements(one.elements, other.elements);
   const help = {
     hints: hintsFrom(pairs),
-    isNothing: roundingFilter(a.picture, b.picture, one.elements, other.elements, pairs),
+    isNothing: roundingFilter(a, b, one.elements, other.elements, pairs),
   };
-  const areas = { before: [...one.unsteady], after: [...other.unsteady] };
+  const rounds = Math.max(before.patience, after.patience);
   let changes: Change[] = [];
   let unsteady = 0;
-  for (let round = 0; ; round++) {
-    const steadyParts = [
-      without(a.picture, areas.before),
-      without(b.picture, areas.after),
-    ] as const;
-    changes = compare(...steadyParts, help);
-    unsteady = Math.max(...steadyParts.map(share));
-    const steady = round > 0 && areas.before.length + areas.after.length === 0;
-    if (changes.length === 0 || round === rounds || steady) {
+  for (let round = 0; round <= rounds; round++) {
+    if (round > 0) {
+      await Promise.all([old.again(path, look, round), now.again(path, look, round)]);
+    }
+    const [steadyBefore, steadyAfter] = [old.steady(a), now.steady(b)];
+    unsteady = Math.max(share(steadyBefore), share(steadyAfter));
+    changes = compare(steadyBefore, steadyAfter, help).filter(
+      (change) => !isBeside(change, old.areas, now.areas),
+    );
+    const isAlike = old.pictures.some((left) => now.pictures.some((right) => isSame(left, right)));
+    if (isAlike) {
+      changes = [];
+    }
+    const isSteady = old.areas.length + now.areas.length === 0;
+    if (changes.length === 0 || (isSteady && round >= believed && round >= rounds - 1)) {
       break;
-    }
-    const again = await Promise.all([
-      before.live ? before.again(path, look, round + 1) : undefined,
-      after.live ? after.again(path, look, round + 1) : undefined,
-    ]);
-    const [newBefore, newAfter] = again.map((visit) => visit && taken(visit));
-    if (newBefore) {
-      areas.before.push(...rectsOf(a.picture, decodePng(newBefore.file)));
-    }
-    if (newAfter) {
-      areas.after.push(...rectsOf(b.picture, decodePng(newAfter.file)));
     }
   }
   if (changes.length === 0 && unsteady > mostUnsteady) {
@@ -197,6 +225,11 @@ export async function comparePage(
     changes: named(changes, one, other),
     unsteady,
     notes,
-    ...(changes.length > 0 && { pictures: { before: a.picture, after: b.picture } }),
+    ...(changes.length > 0 && { pictures: { before: a, after: b } }),
   };
+}
+
+function isSame({ width, height, pixels }: Picture, other: Picture): boolean {
+  const alike = width === other.width && height === other.height;
+  return alike && pixels.every((value, at) => value === other.pixels[at]);
 }

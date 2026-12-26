@@ -42,7 +42,7 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 1. Equal files are equal pictures.
 2. Otherwise rows are aligned the way a comparison of texts aligns lines. What is left between equal rows is split into columns where there is empty room, or aligned by column, and so on. Of all explanations the one with the smallest area wins. The elements that both pages have tell where to look for repeated rows.
 3. When something above grows by part of a pixel, what follows is drawn a pixel higher or lower here and there. The places of the elements are known to a hundredth of a pixel, so this can be told from a change: every element there has to have the same content and size, and to have moved by the same amount.
-4. When something is left, both sides are taken again with nothing kept, up to two times. What differs between two takes of one side is left out on that side, and named. What still differs is the change.
+4. When something is left, both sides are taken again with nothing kept: a folder once, a site two or three times. What differs between two takes of one side is left out on that side, and named. So is a small change right beside it, because what changes by itself often changes in size. When a take of the one side equals a take of the other, there is no change. What still differs is the change.
 5. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
 
 ## Threats

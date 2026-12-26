@@ -28,8 +28,8 @@ export type Visit =
 
 /** One of the two things that are compared. */
 export interface Side {
-  /** Whether a second look can be taken. */
-  readonly live: boolean;
+  /** How often it is worth to look again. */
+  readonly patience: number;
   visit(path: string, look: Look): Promise<Visit>;
   /** Looks again with nothing kept from the times before. `round` counts from 1. */
   again(path: string, look: Look, round: number): Promise<Visit>;
@@ -48,11 +48,13 @@ export interface Place {
   readonly site: URL;
   readonly robots: Robots;
   readonly credentials: Credentials | undefined;
+  /** A folder gives the same files every time. */
+  readonly isFolder: boolean;
 }
 
 /** A site that is running, or a folder that is served. */
 export class LiveSide implements Side {
-  readonly live = true;
+  readonly patience: number;
   readonly #at: Place;
   readonly #caches = new Map<BrowserName, Cache>();
   readonly #fresh = new Map<string, Cache>();
@@ -60,6 +62,7 @@ export class LiveSide implements Side {
 
   constructor(place: Place) {
     this.#at = place;
+    this.patience = place.isFolder ? 1 : 3;
   }
 
   mayHaveDark(browser: BrowserName): boolean {

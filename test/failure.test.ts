@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lookdrift, page, quick, site } from './site.ts';
+import { folder, lookdrift, page, quick, site } from './site.ts';
 
 test('names every way in which a page cannot be compared', async (t) => {
   const stranger = await site(t, (_, response) => {
@@ -63,6 +63,18 @@ test('goes along with a page that sends its visitor on, but not for ever', async
   const bad = await lookdrift(['compare', ...quick, '--page', '/on', address, address]);
   assert.equal(bad.status, 3);
   assert.match(bad.err, /not compared, the page keeps going to other addresses: \/on/);
+});
+
+test('takes a page with scripts that wait by asking for the time', async (t) => {
+  const clocks = ['Date.now()', '+new Date()', 'performance.now()'];
+  const wait = clocks.map((now) => `for (const start = ${now}; ${now} - start < 20;);`).join('');
+  const directory = await folder(t, {
+    'index.html': page(`Text<script>setTimeout(() => { ${wait} }, 100)</script>`),
+  });
+  const start = performance.now();
+  const { status } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.equal(status, 0);
+  assert.ok(performance.now() - start < 60_000);
 });
 
 test('takes a page that is not finished in time, and says so', async (t) => {

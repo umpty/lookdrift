@@ -34,7 +34,7 @@ export function mutate(kind: Mutation): void {
         style.visibility === 'visible' &&
         Number(style.opacity) === 1 &&
         hit !== null &&
-        (element.contains(hit) || hit.contains(element))
+        element.contains(hit)
       );
     });
   const middle = <T>(list: T[]) => list[Math.floor(list.length / 2)];

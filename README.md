@@ -68,7 +68,7 @@ On a site that is not on this machine it keeps to `robots.txt`, also to its `Cra
 - Animations are at their end, or at their start when they have none. Films are not played.
 - The program scrolls through the page first, so that everything that waits for that has loaded, and waits for fonts and images.
 - Advertisements and visitor counters are not loaded, and the cookie notices of known services are hidden. `--show-notices` shows them.
-- When two pictures still differ, both sides are taken again. What a page changes by itself is taken out.
+- When two pictures still differ, both sides are taken again, up to three times. What a page changes by itself is taken out.
 
 What was left out is always named, in a line that starts with `note:`.
 
