@@ -40,6 +40,8 @@ export type Command =
       readonly after: string;
       /** Undefined when the user named no file. */
       readonly report: string | undefined;
+      /** Whether a report may be written at all. */
+      readonly writes: boolean;
       readonly json: boolean;
       readonly shared: Shared;
     }
@@ -234,6 +236,7 @@ function parseTopic(topic: Topic, args: string[]): Command {
       ...everywhere,
       ...taking,
       report: { type: 'string' },
+      'no-report': { type: 'boolean' },
       json: { type: 'boolean' },
     } as const;
     const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
@@ -244,11 +247,15 @@ function parseTopic(topic: Topic, args: string[]): Command {
     if (values.report === '') {
       throw new UsageError('--report takes the name of a file');
     }
+    if (values.report !== undefined && values['no-report']) {
+      throw new UsageError('--report and --no-report do not go together');
+    }
     return {
       kind: 'compare',
       before,
       after,
       report: values.report,
+      writes: values['no-report'] !== true,
       json: values.json ?? false,
       shared: toShared(values),
     };

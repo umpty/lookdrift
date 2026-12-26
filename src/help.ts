@@ -52,6 +52,7 @@ ${taking}
 output:
   --report <file>       write the pictures of the differences as one page
                         (lookdrift.html, when there are differences)
+  --no-report           write no page
   --json                one JSON object per line on stdout
 ${output}
 exit codes: 0 no differences, 1 differences, 2 wrong usage, 3 not finished

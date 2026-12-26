@@ -3,7 +3,7 @@ import type { Browsers } from './browsers.ts';
 import { drawCard, drawsTheSame } from './card.ts';
 import { type Command, type Shared, toSettings, UsageError } from './options.ts';
 import { type LeftOut, leaveOut } from './pages.ts';
-import { Report } from './report.ts';
+import { checkPlace, Report } from './report.ts';
 import { compareSites, type Result } from './session.ts';
 import type { Look, Settings } from './settings.ts';
 import type { Visit } from './side.ts';
@@ -17,8 +17,8 @@ import {
   jobsFor,
   linksOf,
   open,
+  ProgressLine,
   prepare,
-  progressLine,
   type World,
   wanted,
 } from './work.ts';
@@ -78,7 +78,13 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
     before.kind === 'snapshot'
       ? before.snapshot.manifest.settings
       : toSettings(shared.chosen, Date.now());
+  const file = command.report ?? 'lookdrift.html';
+  if (command.writes) {
+    await checkPlace(file);
+  }
   const tools = await prepare(shared, world);
+  const line = new ProgressLine(world, shared.quiet);
+  line.start();
   const { leftOut } = tools;
   if (before.kind === 'snapshot') {
     await checkMachine(before.snapshot, tools.browsers, before.name);
@@ -91,7 +97,6 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
   const live = 'manifest' in old ? [now] : [old, now];
 
   const [summary, report] = [new Summary(), new Report()];
-  const show = progressLine(world, shared);
   const plan = {
     ...choosePages(shared, old, now, leftOut),
     before: 'manifest' in old ? old : old.side,
@@ -102,13 +107,14 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
       live.length === 2 && live.every(({ side }) => !side.mayHaveDark(browser)),
   };
   const paths = await compareSites(plan, leftOut, async (result, progress) => {
-    show(progress);
+    line.show(progress);
     summary.add(result);
     report.add(result);
     if (json) {
       world.out.write(`${JSON.stringify(toJson(result))}\n`);
     }
   });
+  line.end();
   summary.addLeftOut(leftOut);
   summary.demand(shared.pages);
   summary.sort(paths);
@@ -132,7 +138,7 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
 
 /** Writes the report when it was asked for, when there is something to show, or when an old one would be wrong now. */
 async function writeReport(
-  { report: file, json, shared }: CompareCommand,
+  { report: file, writes, json, shared }: CompareCommand,
   world: World,
   result: {
     readonly summary: Summary;
@@ -145,7 +151,7 @@ async function writeReport(
   const { summary, report, settings, before, after } = result;
   const name = file ?? 'lookdrift.html';
   const isWanted = file !== undefined || summary.differences.size > 0;
-  if (!isWanted && !(await Report.isThere(name))) {
+  if (!writes || (!isWanted && !(await Report.isThere(name)))) {
     return;
   }
   const site = (source: Source) => (source.kind === 'site' ? source.address : undefined);

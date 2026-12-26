@@ -6,34 +6,35 @@ import { readdir, readFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { run } from '../src/run.ts';
 import { folder, page, quick, site, temporary } from './site.ts';
 
-function run(...args: string[]) {
+function start(...args: string[]) {
   return spawnSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8' });
 }
 
 test('prints the version', () => {
-  const { status, stdout } = run('--version');
+  const { status, stdout } = start('--version');
   assert.equal(status, 0);
   assert.match(stdout, /^\d+\.\d+\.\d+\n$/);
 });
 
 test('prints help for every command, with every option', () => {
-  assert.match(run('--help').stdout, /^usage: lookdrift <command>/);
+  assert.match(start('--help').stdout, /^usage: lookdrift <command>/);
   for (const topic of ['compare', 'take', 'setup']) {
-    const { status, stdout } = run(topic, '--help');
+    const { status, stdout } = start(topic, '--help');
     assert.equal(status, 0);
     assert.match(stdout, new RegExp(`^usage: lookdrift ${topic} `));
     assert.match(stdout, /exit codes: 0 /);
     for (const [option] of stdout.matchAll(/(?<=^ {2}(?:-\w, )?)--[a-z-]+/gm)) {
-      const { stderr } = run(topic, option, 'x', 'y', 'z', 'too many');
+      const { stderr } = start(topic, option, 'x', 'y', 'z', 'too many');
       assert.doesNotMatch(stderr, /Unknown option/, `${topic} ${option}`);
     }
   }
 });
 
 test('refuses a wrong call with exit code 2', () => {
-  const { status, stdout, stderr } = run('compare', 'one');
+  const { status, stdout, stderr } = start('compare', 'one');
   assert.deepEqual([status, stdout], [2, '']);
   assert.equal(stderr.split('\n')[0], 'lookdrift: <after> is missing');
 });
@@ -70,7 +71,7 @@ test('says how to install a browser that is missing, and installs it', async (t)
   assert.equal(missing.status, 3);
   const command = /^lookdrift: chromium is not installed\..* with: lookdrift (.*)$/m;
   const [, advice = ''] = command.exec(missing.stderr) ?? assert.fail(missing.stderr);
-  const { status, stderr } = run(...advice.split(' '), '--browsers', 'chromium');
+  const { status, stderr } = start(...advice.split(' '), '--browsers', 'chromium');
   assert.equal(status, 0, stderr);
 });
 
@@ -99,7 +100,11 @@ test('writes the report into the current folder when there is something to show'
       cwd: place,
     });
   assert.equal(compare(before, before).status, 0);
+  assert.equal(compare('--no-report', before, after).status, 1);
   assert.deepEqual(await readdir(place), []);
+  const wrong = compare('--report', join(before, 'index.html'), before, after);
+  assert.deepEqual([wrong.status, wrong.stdout], [3, '']);
+  assert.match(wrong.stderr, /is there and is not a report of lookdrift/);
   const { status, stdout } = compare(before, after);
   assert.equal(status, 1);
   assert.match(stdout, /Report in lookdrift\.html\n$/);
@@ -131,4 +136,18 @@ test('leaves nothing behind when it is stopped', {
   const [status] = await once(child, 'close');
   assert.equal(status, 130);
   assert.deepEqual(await readdir(place), []);
+});
+
+test('says how far it is on a terminal, and leaves nothing of that', async (t) => {
+  const directory = await folder(t, { 'index.html': page('One') });
+  let shown = '';
+  const status = await run(['compare', ...quick, '--no-report', directory, directory], {
+    out: { write: () => undefined },
+    err: { isTTY: true, write: (text) => (shown += text) },
+    environment: {},
+    cleanup: new Set(),
+  });
+  assert.equal(status, 0, shown);
+  const clear = '\r\u001b[K';
+  assert.equal(shown, `${clear}looking for pages${clear}0 of 1 page${clear}`);
 });

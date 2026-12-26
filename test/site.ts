@@ -57,7 +57,7 @@ export async function lookdrift(
 ): Promise<Ran> {
   let [out, err] = ['', ''];
   const all = [...args];
-  if (args[0] === 'compare' && !args.includes('--report')) {
+  if (args[0] === 'compare' && !args.some((one) => /^--(no-)?report$/.test(one))) {
     const directory = await mkdtemp(join(tmpdir(), 'lookdrift-test-'));
     all.push('--report', join(directory, 'report.html'));
     process.once('exit', () => rmSync(directory, { recursive: true, force: true }));

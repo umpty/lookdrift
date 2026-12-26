@@ -36,7 +36,7 @@ added  main div.banner
 Report in lookdrift.html
 ```
 
-Each side is an address or a folder with a built site. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. The exit code is 0 without differences, 1 with, 2 for a wrong call and 3 when something could not be compared.
+Each side is an address or a folder with a built site. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. `--report` gives it another name and `--no-report` leaves it out. The exit code is 0 without differences, 1 with, 2 for a wrong call and 3 when something could not be compared.
 
 When the old version will be gone, take its pictures first:
 

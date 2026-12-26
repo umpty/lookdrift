@@ -12,8 +12,8 @@ import {
   jobsFor,
   linksOf,
   open,
+  ProgressLine,
   prepare,
-  progressLine,
   type World,
   wanted,
 } from './work.ts';
@@ -31,8 +31,9 @@ export async function takeCommand(
   const tools = await prepare(shared, world);
   const writer = await SnapshotWriter.start(snapshot, replace);
   world.cleanup.add(() => writer.abandon());
+  const progress = new ProgressLine(world, shared.quiet);
+  progress.start();
   const live = await open(source, settings, shared, tools, world);
-  const show = progressLine(world, shared);
   const { pages, cut } = await takeSite(
     {
       side: live.side,
@@ -46,8 +47,9 @@ export async function takeCommand(
     },
     writer,
     tools.leftOut,
-    (number, known) => show({ done: number, known }),
+    (number, known) => progress.show({ done: number, known }),
   );
+  progress.end();
   const taken = pages.filter(({ kind }) => kind === 'taken');
   const summary = new Summary();
   for (const page of pages) {
