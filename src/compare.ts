@@ -25,6 +25,8 @@ export interface Help {
   readonly hints: readonly Hint[];
   /** Whether a change is a consequence that is not worth telling. */
   readonly isNothing: (change: Change) => boolean;
+  /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
+  readonly hasHiddenCause?: boolean;
 }
 
 const ignored = 0;
@@ -430,7 +432,7 @@ function cheapest(options: Change[][], help: Help | undefined): Change[] {
 }
 
 /** Remembers the answers of a help, because the same change is part of many explanations. */
-function once({ hints, isNothing }: Help): Help {
+function once({ hints, isNothing }: Pick<Help, 'hints' | 'isNothing'>): Help {
   const known = new WeakMap<Change, boolean>();
   return {
     hints,
@@ -628,7 +630,8 @@ export function compare(before: Picture, after: Picture, help?: Help): Change[] 
     ...(help && { help: once(help) }),
   });
   const found = replaced(explain(left(before), left(after), 0), before, after);
-  const real = help ? found.filter((change) => !help.isNothing(change)) : found;
+  const told = help ? found.filter((change) => !help.isNothing(change)) : found;
+  const real = told.length > 0 || help?.hasHiddenCause ? told : found;
   const last = real.at(-1);
   if (last && real.length > 1 && isRoomBelow(last, before, after)) {
     real.pop();

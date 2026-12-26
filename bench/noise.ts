@@ -4,6 +4,7 @@ import { Browsers } from '../src/browsers.ts';
 import { comparePage, type Outcome } from '../src/comparison.ts';
 import { settle } from '../src/pages.ts';
 import { everything } from '../src/robots.ts';
+import { visitTwice } from '../src/session.ts';
 import { type BrowserName, browserNames, looks, type Settings } from '../src/settings.ts';
 import { LiveSide } from '../src/side.ts';
 import { type Mutation, mutate, mutations } from './mutate.ts';
@@ -86,7 +87,10 @@ for (const [number, address] of addresses.entries()) {
   const [before, after] = [side(), side()];
   for (const look of looks(settings)) {
     const start = performance.now();
-    const visits = [await before.visit(path, look), await after.visit(path, look)] as const;
+    const visits = [
+      await visitTwice(before, path, look),
+      await visitTwice(after, path, look),
+    ] as const;
     const took = Math.round((performance.now() - start) / 2);
     const outcome = await comparePage(before, after, path, look, visits);
     await record({ address, ...look, took, test: 'same' }, outcome);

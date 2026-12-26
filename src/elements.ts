@@ -12,6 +12,7 @@ interface Moved {
 }
 
 const same = 0.05;
+const part = 1 - same;
 const reach = 2;
 const softest = 16;
 
@@ -146,6 +147,13 @@ function isSameSize({ before, after }: Moved): boolean {
   );
 }
 
+/** Whether a change went as far as its elements did, but for the part of a pixel that cannot be drawn. */
+function isDrawnAt({ before, after }: Change, down: number | undefined): boolean {
+  const above = after.y - before.y;
+  const below = above + after.height - before.height;
+  return down !== undefined && [above, below].every((shift) => Math.abs(down - shift) < part);
+}
+
 function isOneRow({ before, after }: Change): boolean {
   const empty = before.height === 0 || after.height === 0;
   return empty && Math.abs(after.height - before.height) === 1;
@@ -154,10 +162,10 @@ function isOneRow({ before, after }: Change): boolean {
 /**
  * Tells which changes are only another rounding. When something above grows by part of a pixel, all
  * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
- * A single row that came or went is rounding when what is above and below it moved by the same amount,
- * because a row of the page itself would push what is below it further. Anything else has to keep its
- * content and size, and be drawn as that shift explains. Browsers also smooth edges
- * in another way when something moved by whole pixels.
+ * A single row that came or went is rounding when what is above and below it moved by the same amount.
+ * Anything else has to keep its content and size, and be drawn as that shift explains. Browsers also
+ * smooth edges in another way when something moved by whole pixels. In every case the picture has to
+ * have moved as far as the elements did.
  */
 export function roundingFilter(
   before: Picture,
@@ -171,7 +179,7 @@ export function roundingFilter(
   return (change) => {
     if (isOneRow(change)) {
       const around = neighbours(known, change.after).map((box) => movedBy(box, pairs));
-      return movedAlike(around) !== undefined;
+      return isDrawnAt(change, movedAlike(around));
     }
     const grown = Math.abs(change.after.height - change.before.height);
     if (change.kind === 'space' || grown > 1) {
@@ -181,6 +189,7 @@ export function roundingFilter(
     const down = movedAlike(moved);
     return (
       down !== undefined &&
+      isDrawnAt(change, down) &&
       moved.every((one) => one && isSameSize(one)) &&
       deciding(boxesBefore, change.before).every((box) => paired.has(box)) &&
       isBetween(before, after, change.after, down) &&

@@ -121,8 +121,8 @@ test('leaves nothing behind when it is stopped', {
   const first = new Promise<void>((resolve) => {
     asked = resolve;
   });
-  const address = await site(t, ({ url }, response) => {
-    if (url === '/') {
+  const address = await site(t, ({ url, headers }, response) => {
+    if (url === '/' && headers['user-agent']?.startsWith('Mozilla')) {
       asked();
       return;
     }
@@ -131,9 +131,11 @@ test('leaves nothing behind when it is stopped', {
   });
   const args = ['src/cli.ts', 'take', ...quick, address, join(place, 'before')];
   const child = spawn(process.execPath, args, { stdio: 'ignore' });
-  await first;
+  const ended = once(child, 'close');
+  await Promise.race([first, ended]);
+  assert.equal((await readdir(place)).length, 1);
   child.kill('SIGINT');
-  const [status] = await once(child, 'close');
+  const [status] = await ended;
   assert.equal(status, 130);
   assert.deepEqual(await readdir(place), []);
 });

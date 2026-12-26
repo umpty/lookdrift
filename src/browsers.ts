@@ -53,6 +53,19 @@ export class Browsers {
     }
   }
 
+  /** Gives up on a browser that hangs. The next one who asks gets a new one. */
+  replace(name: BrowserName, hanging: Browser): void {
+    const known = this.#running.get(name);
+    known
+      ?.then((browser) => {
+        if (browser === hanging && this.#running.get(name) === known) {
+          this.#running.delete(name);
+        }
+      })
+      .catch(() => undefined);
+    hanging.close().catch(() => undefined);
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
     const all = [...this.#running.values()];

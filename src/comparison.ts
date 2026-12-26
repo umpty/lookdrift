@@ -206,15 +206,15 @@ export async function comparePage(
     }
     const [steadyBefore, steadyAfter] = [old.steady(), now.steady()];
     unsteady = Math.max(share(steadyBefore), share(steadyAfter));
-    changes = compare(steadyBefore, steadyAfter, help).filter(
+    const hasHiddenCause = old.areas.length + now.areas.length > 0;
+    changes = compare(steadyBefore, steadyAfter, { ...help, hasHiddenCause }).filter(
       (change) => !isBeside(change, old.areas, now.areas),
     );
     const isAlike = old.pictures.some((left) => now.pictures.some((right) => isSame(left, right)));
     if (isAlike) {
       changes = [];
     }
-    const isSteady = old.areas.length + now.areas.length === 0;
-    if (changes.length === 0 || (isSteady && round >= believed && round >= rounds - 1)) {
+    if (changes.length === 0 || (!hasHiddenCause && round >= believed && round >= rounds - 1)) {
       break;
     }
   }

@@ -31,15 +31,16 @@ const same: Change = {
   after: { x: 5, y: 50, width: 50, height: 5 },
 };
 
-test('takes a row for rounding when all around it moved by the same amount', () => {
-  for (const down of [5.4, 5, -3]) {
-    const after = [top, middle, bottom].map((box) => moved(box, down));
-    assert.ok(isRounding(row, after));
-  }
+test('takes a row for rounding when all around it moved by the same part of a pixel', () => {
+  const after = [top, middle, bottom].map((box) => moved(box, 5.4));
+  assert.ok(isRounding(row, after));
 });
 
-test('takes a row for a change when nothing around it moved', () => {
-  assert.ok(!isRounding(row, [top, middle, bottom]));
+test('takes a row for a change when what is around it moved otherwise than the pictures', () => {
+  for (const down of [6, 5, 4.4, 0]) {
+    const after = [top, middle, bottom].map((box) => moved(box, down));
+    assert.ok(!isRounding(row, after), `${down}`);
+  }
 });
 
 test('takes a row for a change when one side of it moved more', () => {
@@ -83,4 +84,30 @@ test('takes for a change what no shift can draw, whatever the elements say', () 
   const dot = { x: 20, y: 52, width: 1, height: 1 };
   assert.ok(isRounding(same, after, new Canvas(100, 130).fill(dot, 0xfffcfcfc)));
   assert.ok(!isRounding(same, after, new Canvas(100, 130).fill(dot, 0xffe0e0e0)));
+});
+
+test('takes for a change what did not go as far as its elements', () => {
+  const soft = new Canvas(100, 130).fill({ x: 20, y: 52, width: 1, height: 1 }, 0xfffafafa);
+  const all = [top, middle, bottom];
+  assert.ok(
+    isRounding(
+      same,
+      all.map((box) => moved(box, 5.6)),
+      soft,
+    ),
+  );
+  assert.ok(
+    !isRounding(
+      same,
+      all.map((box) => moved(box, 6)),
+      soft,
+    ),
+  );
+  assert.ok(
+    !isRounding(
+      same,
+      all.map((box) => moved(box, 3.9)),
+      soft,
+    ),
+  );
 });

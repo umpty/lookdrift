@@ -58,3 +58,15 @@ test('knows this machine', () => {
   assert.ok(local.every((host) => isLocal(new URL(`http://${host}/`))));
   assert.ok(!remote.some((host) => isLocal(new URL(`http://${host}/`))));
 });
+
+test('starts another browser when one hangs', async () => {
+  const browsers = new Browsers();
+  const hanging = await browsers.get('chromium');
+  assert.equal(await browsers.get('chromium'), hanging);
+  browsers.replace('chromium', hanging);
+  await Promise.resolve();
+  const next = await browsers.get('chromium');
+  assert.ok(next !== hanging && next.isConnected());
+  await browsers.close();
+  await assert.rejects(browsers.get('chromium'), /the run was ended/);
+});

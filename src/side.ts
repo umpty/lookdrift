@@ -11,6 +11,7 @@ import type { Rect } from './rect.ts';
 import type { Robots } from './robots.ts';
 import type { BrowserName, Look, Settings } from './settings.ts';
 import { type Credentials, NotAPage, type Shot, TakeError, take } from './take.ts';
+import { within } from './within.ts';
 
 /** A picture of a page, with the areas that change by themselves. */
 export interface Taken {
@@ -48,6 +49,8 @@ export function rectsOf(
 }
 
 const mostFresh = 8;
+/** More than a picture may take by its own limits, so that only a browser that hangs gets here. */
+const longest = 180_000;
 const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
 export interface Place {
@@ -108,7 +111,12 @@ export class LiveSide implements Side {
     const browser = await browsers.get(look.browser);
     try {
       const target = { address, site, ...(credentials && { credentials }) };
-      return this.#judge(await take(browser, look, settings, target, cache), address);
+      const shot = await within(longest, take(browser, look, settings, target, cache));
+      if (!shot) {
+        browsers.replace(look.browser, browser);
+        throw new TakeError('the browser does not answer any more');
+      }
+      return this.#judge(shot, address);
     } catch (error) {
       if (error instanceof UsageError) {
         throw error;
