@@ -116,7 +116,9 @@ export function trySelectors(selectors: readonly string[]): { wrong: string[]; f
 }
 
 export function hasText(): boolean {
-  return (document.body?.innerText ?? '').trim() !== '';
+  const all = document.createRange();
+  all.selectNodeContents(document.documentElement);
+  return [...all.getClientRects()].some(({ width, height }) => width > 0 && height > 0);
 }
 
 export function size(): { width: number; height: number } {
