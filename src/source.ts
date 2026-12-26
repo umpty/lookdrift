@@ -3,12 +3,15 @@ import { visible } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import type { Keyring } from './credentials.ts';
 import { type Shared, UsageError } from './options.ts';
-import { type Found, findPages, type LeftOut } from './pages.ts';
+import { type Found, findPages, type LeftOut, settle } from './pages.ts';
 import { everything } from './robots.ts';
 import { listPages, type Server, serve } from './serve.ts';
 import type { Settings } from './settings.ts';
 import { LiveSide } from './side.ts';
 import { isSnapshot, Snapshot } from './snapshot.ts';
+
+/** The site cannot be used. */
+export class SiteError extends Error {}
 
 export type Source =
   | { readonly kind: 'site'; readonly name: string; readonly address: URL }
@@ -88,7 +91,11 @@ export async function goLive(
     const found = { paths, follow: false, robots: everything };
     return { side, site: server.address, found, server };
   }
-  const site = source.address;
+  const { address } = source;
+  const site = await settle(address, keyring.get(address.origin));
+  if (!site) {
+    throw new SiteError(`${address.href} leads to another site. Give the address of that one`);
+  }
   const credentials = keyring.get(site.origin);
   const options = {
     ignoreRobots: shared.ignoreRobots,

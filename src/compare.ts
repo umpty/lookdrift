@@ -66,8 +66,24 @@ function cut(part: Part, x: number, y: number, width: number, height: number): P
 
 type Axis = 'rows' | 'columns';
 
-/** One number per row or column. Equal lines get equal numbers. */
-function lines(part: Part, axis: Axis): { keys: number[]; plain: boolean[] } {
+interface Lines {
+  /** One number per row or column. Equal lines get equal numbers. */
+  readonly keys: number[];
+  readonly plain: boolean[];
+}
+
+const measured: Record<Axis, WeakMap<Part, Lines>> = {
+  rows: new WeakMap(),
+  columns: new WeakMap(),
+};
+
+function lines(part: Part, axis: Axis): Lines {
+  const known = measured[axis].get(part) ?? measure(part, axis);
+  measured[axis].set(part, known);
+  return known;
+}
+
+function measure(part: Part, axis: Axis): Lines {
   const { picture, rect } = part;
   const byRow = axis === 'rows';
   const count = byRow ? rect.height : rect.width;
@@ -295,6 +311,7 @@ function byLines(a: Part, b: Part, axis: Axis, depth: number): Change[][] {
     );
     return (
       !empty &&
+      runs.length > 0 &&
       (telling || onlyRoom) &&
       !ways.slice(0, index).some((other) => isDeepStrictEqual(runs, other))
     );

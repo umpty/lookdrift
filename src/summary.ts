@@ -31,11 +31,13 @@ export class Summary {
       this.#note('not there on either side, or leads away', path);
       return;
     }
-    this.pages.add(path);
     if (outcome.kind === 'failed') {
       this.failures++;
       this.#note(`not compared, ${outcome.reason}`, path);
-    } else if (outcome.kind === 'compared') {
+      return;
+    }
+    this.pages.add(path);
+    if (outcome.kind === 'compared') {
       this.pictures++;
       this.#compared(path, look, outcome);
     } else {

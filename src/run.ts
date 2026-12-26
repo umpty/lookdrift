@@ -15,7 +15,7 @@ import type { Settings } from './settings.ts';
 import { setup } from './setup.ts';
 import type { Side, Visit } from './side.ts';
 import { type Snapshot, SnapshotError, SnapshotWriter } from './snapshot.ts';
-import { goLive, identify, type Live, type Source } from './source.ts';
+import { goLive, identify, type Live, SiteError, type Source } from './source.ts';
 import { Summary } from './summary.ts';
 import { takeSite } from './taking.ts';
 import { describe, describeUnchecked, useColour } from './text.ts';
@@ -57,7 +57,9 @@ export async function run(args: string[], world: World): Promise<number> {
       err.write(`lookdrift: ${visible(error.message)}\n${usage}\n`);
       return wrongUsage;
     }
-    if ([SnapshotError, BrowserError, ReportError].some((kind) => error instanceof kind)) {
+    if (
+      [SiteError, SnapshotError, BrowserError, ReportError].some((kind) => error instanceof kind)
+    ) {
       err.write(`lookdrift: ${error instanceof Error ? error.message : ''}\n`);
       return unfinished;
     }

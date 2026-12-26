@@ -73,7 +73,12 @@ code {
 .head {
   display: grid;
   gap: var(--space-4);
-  padding-bottom: 0;
+  padding-bottom: var(--space-4);
+}
+
+.frame {
+  display: grid;
+  gap: var(--space-8);
 }
 
 .sides {
@@ -142,7 +147,13 @@ code {
   text-decoration: underline;
 }
 
+.index {
+  columns: var(--size-list);
+  column-gap: var(--space-6);
+}
+
 .index li {
+  break-inside: avoid;
   border-top: var(--line-width) solid var(--line);
 }
 
@@ -235,6 +246,7 @@ code {
 .picture svg {
   position: absolute;
   inset: 0;
+  overflow: visible;
   width: 100%;
   height: 100%;
 }
@@ -315,13 +327,13 @@ body:has(#after:checked) .pair .before {
 
 @media (min-width: 70rem) {
   .frame:has(.index) {
-    display: grid;
     grid-template-columns: var(--size-index) minmax(0, 1fr);
     align-items: start;
     gap: var(--space-12);
   }
 
   .index {
+    columns: auto;
     position: sticky;
     top: calc(var(--size-target) + var(--space-6));
     overflow-y: auto;

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { lookdrift, page, quick, site } from './site.ts';
+
+test('names every way in which a page cannot be compared', async (t) => {
+  const stranger = await site(t, (_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(page('Elsewhere'));
+  });
+  const elsewhere = stranger.replace('127.0.0.1', 'localhost');
+  const listener = (away: string) => {
+    return site(t, ({ url = '' }, response) => {
+      response.setHeader('content-type', 'text/html');
+      if (url === '/away') {
+        response.writeHead(302, { location: away }).end();
+      } else if (url === '/file') {
+        response.setHeader('content-disposition', 'attachment; filename="a.bin"');
+        response.end('text');
+      } else if (url === '/plain') {
+        response.writeHead(200, { 'content-type': 'text/plain' }).end('text');
+      } else if (url === '/cut') {
+        response.destroy();
+      } else if (url === '/moved') {
+        response.writeHead(302, { location: '/' }).end();
+      } else {
+        response.end(page('Text'));
+      }
+    });
+  };
+  const paths = ['/', '/away', '/file', '/plain', '/cut', '/moved'];
+  const pages = paths.flatMap((path) => ['--page', path]);
+  const before = await listener(elsewhere);
+  const after = await listener(elsewhere);
+  const { status, out, err } = await lookdrift(['compare', ...quick, ...pages, before, after]);
+  assert.equal(status, 3, out + err);
+  assert.match(out, /No differences in what was compared: 2 pages, 2 pictures/);
+  assert.match(err, /not there on either side, or leads away: \/away {2}\/file {2}\/plain\n/);
+  assert.match(err, /not compared, the browser could not open it.*: \/cut\n/);
+  assert.match(err, /leads to \/: \/moved\n/);
+  const differing = await lookdrift([
+    ...['compare', ...quick, '--page', '/away', before, await listener('/')],
+  ]);
+  assert.equal(differing.status, 1);
+  assert.match(differing.out, /before leads to http:\/\/localhost:\d+, after shows a page/);
+});
+
+test('says that a site is not there', async () => {
+  const nowhere = 'http://127.0.0.1:1/';
+  const { status, out, err } = await lookdrift(['compare', ...quick, nowhere, nowhere]);
+  assert.deepEqual([status, out.split('\n')[0]], [3, 'Nothing was compared']);
+  assert.match(err, /^note: not compared, .*: \/$/m);
+});
+
+test('takes a page that is not finished in time, and says so', async (t) => {
+  const address = await site(t, ({ url }, response) => {
+    if (url === '/slow.png') {
+      return;
+    }
+    response.setHeader('content-type', 'text/html');
+    response.end(page('Text <img src="/slow.png" width="10" height="10">'));
+  });
+  const { status, err } = await lookdrift(['compare', ...quick, address, address]);
+  assert.equal(status, 0);
+  assert.match(err, /still loading after 15 s: \//);
+});

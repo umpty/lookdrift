@@ -161,8 +161,8 @@ class PageTime {
   async run(steps: readonly number[]): Promise<void> {
     for (const step of steps) {
       await within(quietTime, this.#page.clock.runFor(step));
-      await this.#traffic.quiet();
       await within(second, this.#page.evaluate(inpage.frame));
+      await this.#traffic.quiet();
     }
   }
 }

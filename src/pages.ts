@@ -31,6 +31,20 @@ export function isLocal({ hostname }: URL): boolean {
   );
 }
 
+const bare = (host: string) => host.replace(/^www\./, '');
+
+/**
+ * Where a site really is, when it sends its visitors from one of its names to the other or to a
+ * safe connection. Undefined when it sends them to another site.
+ */
+export async function settle(site: URL, credentials?: Credentials): Promise<URL | undefined> {
+  const end = (await ask(site, site, credentials))?.address ?? site;
+  if (end.origin === site.origin) {
+    return site;
+  }
+  return bare(end.hostname) === bare(site.hostname) ? new URL(site.pathname, end) : undefined;
+}
+
 async function readSitemaps(
   site: URL,
   robots: Robots,

@@ -228,6 +228,26 @@ test('shows the whole of a page that scrolls inside itself', async (t) => {
   assert.equal(status, 1, out);
 });
 
+test('goes along with a site that has moved to its other name, and not to another site', async (t) => {
+  const end = await site(t, (_, response) => {
+    response.setHeader('content-type', 'text/html');
+    response.end(page('Here'));
+  });
+  const to = (address: string) =>
+    site(t, ({ url = '' }, response) => {
+      response.writeHead(302, { location: new URL(url, address).href }).end();
+    });
+  const [old, other] = [await to(end), await to(end.replace('127.0.0.1', 'localhost'))];
+  const moved = await lookdrift(['compare', ...quick, old, end]);
+  assert.equal(moved.status, 0, moved.err);
+  const away = await lookdrift(['compare', ...quick, other, end]);
+  assert.equal(away.status, 3);
+  assert.match(
+    away.err,
+    /^lookdrift: http:.* leads to another site\. Give the address of that one$/m,
+  );
+});
+
 test('refuses what it cannot compare', async (t) => {
   const empty = await folder(t, { 'readme.txt': 'text' });
   const good = await folder(t, { 'index.html': page('') });
