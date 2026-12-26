@@ -115,20 +115,24 @@ export function seen(notices: Record<string, string>): string[] {
     .map(([name]) => name);
 }
 
-/** Sorts selectors: those that are not CSS, and those that find something. */
-export function trySelectors(selectors: readonly string[]): { wrong: string[]; found: string[] } {
-  const wrong: string[] = [];
+/** Takes elements out of the page. Returns the selectors that found one, and those that are not CSS. */
+export function hide(selectors: readonly string[]): { found: string[]; wrong: string[] } {
   const found: string[] = [];
+  const wrong: string[] = [];
   for (const selector of selectors) {
     try {
-      if (document.querySelector(selector)) {
+      const elements = document.querySelectorAll<HTMLElement | SVGElement>(selector);
+      for (const element of elements) {
+        element.style.setProperty('display', 'none', 'important');
+      }
+      if (elements.length > 0) {
         found.push(selector);
       }
     } catch {
       wrong.push(selector);
     }
   }
-  return { wrong, found };
+  return { found, wrong };
 }
 
 export function hasFilm(): boolean {

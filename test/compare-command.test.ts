@@ -221,6 +221,11 @@ test('hides what it is told to', async (t) => {
   const after = await folder(t, { 'index.html': body('Two') });
   const { status, err } = await lookdrift(['compare', ...quick, '--hide', '.news', before, after]);
   assert.deepEqual([status, err], [0, 'note: hidden: .news: /\n']);
+  const found = await lookdrift([
+    ...['compare', '--json', ...quick, '--hide', '.news', before],
+    await folder(t, { 'index.html': `${body('Two')}<b>More</b>` }),
+  ]);
+  assert.match(found.out, /"element":"b"/);
   const wrong = await lookdrift(['compare', ...quick, '--hide', 'p {', before, after]);
   assert.equal(wrong.status, 2);
   assert.match(wrong.err, /--hide takes a CSS selector, not 'p \{'/);
