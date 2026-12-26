@@ -1,5 +1,5 @@
 import { align } from './align.ts';
-import type { Change, Hint } from './compare.ts';
+import type { Change, Help, Hint } from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Picture } from './png.ts';
 import { near, type Rect } from './rect.ts';
@@ -51,7 +51,7 @@ export function pairElements(before: readonly Box[], after: readonly Box[]): Map
 }
 
 /** Where the elements that are in both pages begin, so that repeated rows are not taken for one another. */
-export function hintsFrom(pairs: ReadonlyMap<Box, Box>): Hint[] {
+function hintsFrom(pairs: ReadonlyMap<Box, Box>): Hint[] {
   return [...pairs].map(([after, before]) => ({
     x: after[0],
     width: after[2],
@@ -177,5 +177,19 @@ export function roundingFilter(
       isBetween(before, after, change.after, down) &&
       isBetween(after, before, change.before, -down)
     );
+  };
+}
+
+/** What the elements of two pages tell a comparison of their pictures. */
+export function helpFrom(
+  before: Picture,
+  after: Picture,
+  boxesBefore: readonly Box[],
+  boxesAfter: readonly Box[],
+): Help {
+  const pairs = pairElements(boxesBefore, boxesAfter);
+  return {
+    hints: hintsFrom(pairs),
+    isNothing: roundingFilter(before, after, boxesBefore, boxesAfter, pairs),
   };
 }

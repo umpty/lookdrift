@@ -91,8 +91,11 @@ export async function takeSite(
     for (const one of entries.get(path)?.kind === 'taken' ? (kept.get(path) ?? []) : []) {
       const visit = await second.visit(path, one.look);
       if (visit.kind === 'taken' && hash('sha256', visit.taken.file) !== one.file) {
-        const first = await writer.readPicture(pictureName(number, one.look));
-        one.unsteady.push(...rectsOf(decodePng(first), decodePng(visit.taken.file)));
+        const first = await writer.read(pictureName(number, one.look));
+        const { file, elements } = visit.taken;
+        one.unsteady.push(
+          ...rectsOf(decodePng(first.file), decodePng(file), first.elements, elements),
+        );
       }
     }
     progress(++done, paths.length * 2);
