@@ -6,6 +6,7 @@ import { isAdvert, isCounter, notices } from './noise.ts';
 import { UsageError } from './options.ts';
 import { mostPixels } from './png.ts';
 import type { Look, Settings } from './settings.ts';
+import { within } from './within.ts';
 
 /** What a site asks for before it shows its pages. It is only sent to the site itself. */
 export interface Credentials {
@@ -54,20 +55,6 @@ function windowHeight(width: number): number {
 }
 
 const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
-
-/** Resolves to undefined when the time is up. What was asked for goes on, and its failure is of no interest any more. */
-async function within<T>(time: number, work: Promise<T>): Promise<T | undefined> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), time);
-  });
-  try {
-    return await Promise.race([work, late]);
-  } finally {
-    clearTimeout(timer);
-    work.catch(() => undefined);
-  }
-}
 
 /** Follows the requests of a page. */
 class Traffic {

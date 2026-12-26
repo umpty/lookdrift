@@ -28,3 +28,5 @@ const status = await run(process.argv.slice(2), {
   cleanup,
 });
 process.exitCode ||= status;
+// A browser that hangs would keep the program alive after all is said.
+setTimeout(() => process.exit(), 30_000).unref();
