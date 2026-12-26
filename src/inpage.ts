@@ -177,7 +177,8 @@ export function elements(most: number): Box[] {
     const own = element.id || element.classList[0] || '';
     const name = own === '' ? kind : `${kind}${element.id ? '#' : '.'}${own.slice(0, 60)}`;
     const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
-    const picture = element instanceof HTMLImageElement ? element.currentSrc : '';
+    const drawing = element.localName === 'svg' ? element.innerHTML : '';
+    const picture = element instanceof HTMLImageElement ? element.currentSrc : drawing;
     const style = getComputedStyle(element);
     const paint = [
       ...[style.color, style.backgroundColor, style.backgroundImage, style.borderColor],

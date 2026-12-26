@@ -71,6 +71,20 @@ test('takes what looks different for rounding only when nothing about it is diff
   assert.ok(!isRounding(same, after([3, 45.4, 100, 20, 'p.middle', 2])));
 });
 
+test('takes smoother edges for nothing only where something moved', () => {
+  const dot = { x: 20, y: 52, width: 1, height: 1 };
+  const softer = new Canvas(100, 130).fill(dot, 0xfffafafa);
+  const all = [top, middle, bottom];
+  assert.ok(
+    isRounding(
+      same,
+      all.map((box) => moved(box, 5)),
+      softer,
+    ),
+  );
+  assert.ok(!isRounding({ ...same, after: same.before }, all, softer));
+});
+
 test('takes for a change what no shift can draw, whatever the elements say', () => {
   const after = [top, middle, bottom].map((box) => moved(box, 5.4));
   const dot = { x: 20, y: 52, width: 1, height: 1 };

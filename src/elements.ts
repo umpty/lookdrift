@@ -131,14 +131,13 @@ function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
   return { before, after, down: after.y - before.y, right: after.x - before.x };
 }
 
-/** Whether all moved down or up by the same amount, and that is not a whole number of pixels. */
+/** How far all of them moved down, when that is the same for all. Undefined when it is not, or when nothing moved. */
 function movedAlike(moved: readonly (Moved | undefined)[]): number | undefined {
   const [first] = moved;
   const alike = moved.every(
     (one) => one && first && Math.abs(one.right) < same && Math.abs(one.down - first.down) < same,
   );
-  const part = first && Math.abs(first.down - Math.round(first.down)) >= same;
-  return alike && part ? first.down : undefined;
+  return alike && first && Math.abs(first.down) >= same ? first.down : undefined;
 }
 
 function isSameSize({ before, after }: Moved): boolean {
@@ -157,6 +156,7 @@ function isOneRow({ before, after }: Change): boolean {
  * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
  * A single row that came or went is rounding when what is above and below it moved by the same part
  * of a pixel. Anything else has to keep its content and size, and be drawn as that shift explains.
+ * Browsers also smooth edges in another way when something moved by whole pixels.
  */
 export function roundingFilter(
   before: Picture,
@@ -170,7 +170,8 @@ export function roundingFilter(
   return (change) => {
     if (isOneRow(change)) {
       const around = neighbours(known, change.after).map((box) => movedBy(box, pairs));
-      return movedAlike(around) !== undefined;
+      const down = movedAlike(around) ?? 0;
+      return Math.abs(down - Math.round(down)) >= same;
     }
     const grown = Math.abs(change.after.height - change.before.height);
     if (change.kind === 'space' || grown > 1) {
