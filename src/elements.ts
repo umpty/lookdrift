@@ -110,11 +110,41 @@ function isBetween(from: Picture, to: Picture, area: Rect, down: number): boolea
   return true;
 }
 
+function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
+  const old = pairs.get(box);
+  if (!old) {
+    return undefined;
+  }
+  const [before, after] = [rectOf(old), rectOf(box)];
+  return { before, after, down: after.y - before.y, right: after.x - before.x };
+}
+
+/** Whether all moved down or up by the same amount, and that is not a whole number of pixels. */
+function movedAlike(moved: readonly (Moved | undefined)[]): number | undefined {
+  const [first] = moved;
+  const alike = moved.every(
+    (one) => one && first && Math.abs(one.right) < same && Math.abs(one.down - first.down) < same,
+  );
+  const part = first && Math.abs(first.down - Math.round(first.down)) >= same;
+  return alike && part ? first.down : undefined;
+}
+
+function isSameSize({ before, after }: Moved): boolean {
+  return (
+    Math.abs(before.width - after.width) < same && Math.abs(before.height - after.height) < same
+  );
+}
+
+function isOneRow({ before, after }: Change): boolean {
+  const empty = before.height === 0 || after.height === 0;
+  return empty && Math.abs(after.height - before.height) === 1;
+}
+
 /**
  * Tells which changes are only another rounding. When something above grows by part of a pixel, all
  * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
- * That holds only when every element there kept its content and its size, and moved by the same
- * amount, which is not a whole number of pixels.
+ * A single row that came or went is rounding when what is above and below it moved by the same part
+ * of a pixel. Anything else has to keep its content and size, and be drawn as that shift explains.
  */
 export function roundingFilter(
   before: Picture,
@@ -123,41 +153,25 @@ export function roundingFilter(
   boxesAfter: readonly Box[],
   pairs: ReadonlyMap<Box, Box>,
 ): (change: Change) => boolean {
+  const known = boxesAfter.filter((box) => pairs.has(box));
+  const paired = new Set(pairs.values());
   return (change) => {
-    const room = change.kind === 'space';
-    const find = room ? neighbours : deciding;
-    const moved: Moved[] = [];
-    for (const box of find(boxesAfter, change.after)) {
-      const old = pairs.get(box);
-      if (!old) {
-        return false;
-      }
-      const [one, other] = [rectOf(old), rectOf(box)];
-      moved.push({ before: one, after: other, down: other.y - one.y, right: other.x - one.x });
+    if (isOneRow(change)) {
+      const around = neighbours(known, change.after).map((box) => movedBy(box, pairs));
+      return movedAlike(around) !== undefined;
     }
-    const paired = new Set(pairs.values());
-    const [first] = moved;
-    const fits = moved.every(
-      (one) =>
-        first !== undefined &&
-        (room ||
-          (Math.abs(one.before.width - one.after.width) < same &&
-            Math.abs(one.before.height - one.after.height) < same)) &&
-        Math.abs(one.right) < same &&
-        Math.abs(one.down - first.down) < same,
-    );
-    if (!first || !fits || Math.abs(first.down - Math.round(first.down)) < same) {
+    const grown = Math.abs(change.after.height - change.before.height);
+    if (change.kind === 'space' || grown > 1) {
       return false;
     }
-    if (!find(boxesBefore, change.before).every((box) => paired.has(box))) {
-      return false;
-    }
-    if (room) {
-      return Math.abs(change.after.height - change.before.height) === 1;
-    }
+    const moved = deciding(boxesAfter, change.after).map((box) => movedBy(box, pairs));
+    const down = movedAlike(moved);
     return (
-      isBetween(before, after, change.after, first.down) &&
-      isBetween(after, before, change.before, -first.down)
+      down !== undefined &&
+      moved.every((one) => one && isSameSize(one)) &&
+      deciding(boxesBefore, change.before).every((box) => paired.has(box)) &&
+      isBetween(before, after, change.after, down) &&
+      isBetween(after, before, change.before, -down)
     );
   };
 }
