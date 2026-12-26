@@ -1,0 +1,60 @@
+import { readFile } from 'node:fs/promises';
+import { mutations } from './mutate.ts';
+
+interface Entry {
+  readonly address: string;
+  readonly test: string;
+  readonly kind: string;
+  readonly browser: string;
+  readonly width: number;
+  readonly changes: number;
+  readonly unsteady: number;
+  readonly changed: boolean;
+  readonly area: number;
+  readonly reason: string;
+}
+
+function isEntry(value: unknown): value is Entry {
+  return typeof value === 'object' && value !== null && 'test' in value && 'kind' in value;
+}
+
+const lines = (await Promise.all(process.argv.slice(2).map((file) => readFile(file, 'utf8'))))
+  .join('\n')
+  .split('\n')
+  .filter((line) => line !== '');
+const entries = lines.map((line) => JSON.parse(line)).filter(isEntry);
+const same = entries.filter(({ test }) => test === 'same');
+const compared = same.filter(({ kind }) => kind === 'compared');
+const wrong = compared.filter(({ changes }) => changes > 0);
+const unsteady = compared.filter((entry) => entry.unsteady > 0);
+const pages = new Set(compared.map(({ address }) => address));
+const print = (text: string) => process.stdout.write(`${text}\n`);
+const place = ({ address, browser, width }: Entry) => `${address} ${browser} ${width}`;
+
+print(`${pages.size} pages, ${compared.length} pictures taken twice and compared`);
+print(`${wrong.length} with a false difference, ${unsteady.length} with a part taken out`);
+for (const entry of wrong) {
+  print(`- false: ${place(entry)}, ${entry.changes}`);
+}
+const failed = same.filter(({ kind }) => kind !== 'compared');
+for (const text of new Set(
+  failed.map((entry) => `${entry.address} ${entry.reason ?? entry.kind}`),
+)) {
+  print(`- not compared: ${text}`);
+}
+print('\n| Change | Made | Found | Missed on a page that holds still | Median of the area shown |');
+print('|---|---|---|---|---|');
+for (const kind of mutations) {
+  const made = entries.filter(
+    (entry) => entry.test === kind && entry.kind === 'compared' && entry.changed,
+  );
+  const found = made.filter(({ changes }) => changes > 0);
+  const missed = made.filter((entry) => entry.changes === 0 && entry.unsteady === 0);
+  const areas = found.map(({ area }) => area).sort((one, other) => one - other);
+  print(
+    `| ${kind} | ${made.length} | ${found.length} | ${missed.length} | ${areas[areas.length >> 1]} |`,
+  );
+  for (const entry of missed) {
+    print(`<!-- missed ${kind}: ${place(entry)} -->`);
+  }
+}

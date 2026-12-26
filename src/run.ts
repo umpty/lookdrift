@@ -1,43 +1,69 @@
 import { createRequire } from 'node:module';
-import { parseArgs } from 'node:util';
-import { greet } from './index.ts';
+import { visible } from './address.ts';
+import { BrowserError } from './browsers.ts';
+import { compareCommand } from './compare-command.ts';
+import { help } from './help.ts';
+import { type Command, parseCommand, UsageError } from './options.ts';
+import { PngError } from './png.ts';
+import { ReportError } from './report.ts';
+import { setup } from './setup.ts';
+import { SnapshotError } from './snapshot.ts';
+import { SiteError } from './source.ts';
+import { takeCommand } from './take-command.ts';
+import { exitCodes, type World } from './work.ts';
 
-const usage = `usage: lookdrift [--help] [--version] [name]
-
-exit codes: 0 done, 1 failed, 2 wrong usage
-example: lookdrift world
-`;
-
-interface Output {
-  write(text: string): unknown;
+function version(): string {
+  const manifest: unknown = createRequire(import.meta.url)('../package.json');
+  const known = typeof manifest === 'object' && manifest !== null && 'version' in manifest;
+  return known ? String(manifest.version) : '';
 }
 
-function parse(args: string[]) {
-  const options = { help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' } } as const;
-  const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
-  const [name = 'world', ...rest] = positionals;
-  if (rest.length > 0) {
-    throw new TypeError(`Unexpected argument '${rest.join(' ')}'`);
-  }
-  return { ...values, name };
-}
-
-export function run(args: string[], out: Output, err: Output): number {
-  let command: ReturnType<typeof parse>;
+/** Runs the program and returns its exit code. */
+export async function run(args: string[], world: World): Promise<number> {
+  const { out, err, cleanup } = world;
   try {
-    command = parse(args);
+    return await execute(parseCommand(args), world);
   } catch (error) {
-    const problem = String(error).replace(/^\w+( \[\w+\])?: /, '');
-    err.write(`lookdrift: ${problem}\n${usage}`);
-    return 2;
+    if (error instanceof UsageError) {
+      const [topic] = args;
+      const line = topic === 'compare' || topic === 'take' || topic === 'setup' ? topic : undefined;
+      const [usage] = help(line).split('\n', 1);
+      err.write(`lookdrift: ${visible(error.message)}\n${usage}\n`);
+      return exitCodes.wrongUsage;
+    }
+    if (
+      [SiteError, SnapshotError, BrowserError, ReportError].some((kind) => error instanceof kind)
+    ) {
+      err.write(`lookdrift: ${error instanceof Error ? error.message : ''}\n`);
+      return exitCodes.unfinished;
+    }
+    if (error instanceof PngError) {
+      err.write(`lookdrift: a picture cannot be read: ${error.message}\n`);
+      return exitCodes.unfinished;
+    }
+    throw error;
+  } finally {
+    await Promise.allSettled([...cleanup].map((clean) => clean()));
+    cleanup.clear();
+    out.write('');
   }
-  if (command.help) {
-    out.write(usage);
-  } else if (command.version) {
-    const { version } = createRequire(import.meta.url)('../package.json');
-    out.write(`${version}\n`);
-  } else {
-    out.write(`${greet(command.name)}\n`);
+}
+
+async function execute(command: Command, world: World): Promise<number> {
+  switch (command.kind) {
+    case 'help':
+      world.out.write(help(command.about));
+      return exitCodes.done;
+    case 'version':
+      world.out.write(`${version()}\n`);
+      return exitCodes.done;
+    case 'setup':
+      return (await setup(command.browsers, command.system))
+        ? exitCodes.done
+        : exitCodes.unfinished;
+    case 'take':
+      return takeCommand(command, world);
+    case 'compare':
+      return compareCommand(command, world);
   }
-  return 0;
 }

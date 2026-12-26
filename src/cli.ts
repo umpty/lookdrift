@@ -1,10 +1,30 @@
 #!/usr/bin/env node
 import { run } from './run.ts';
+import type { World } from './work.ts';
+
+const cleanup: World['cleanup'] = new Set();
+const signals = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
+const patience = 5000;
+
+for (const [signal, number] of Object.entries(signals)) {
+  process.once(signal, () => {
+    const stop = () => process.exit(128 + number);
+    setTimeout(stop, patience).unref();
+    Promise.allSettled([...cleanup].map((clean) => clean())).then(stop, stop);
+  });
+}
 
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EPIPE' && error.code !== 'EOF') {
     process.stderr.write(`lookdrift: ${error.message}\n`);
-    process.exitCode = 1;
+    process.exitCode = 3;
   }
 });
-process.exitCode = run(process.argv.slice(2), process.stdout, process.stderr);
+
+const status = await run(process.argv.slice(2), {
+  out: process.stdout,
+  err: process.stderr,
+  environment: process.env,
+  cleanup,
+});
+process.exitCode ||= status;
