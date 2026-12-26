@@ -84,6 +84,16 @@ There is no tolerance to set. One pixel counts, and a colour counts from a step 
 
 A banner at the top of a page is one difference: the banner. The rest of the page is compared where it went. The same goes for a menu item that pushes the others to the side.
 
+### Measured
+
+On 26 December 2026, on Linux workers of GitHub, with the fifty public pages in [bench/pages.txt](bench/pages.txt), 390 and 1440 pixels wide, in light and dark, in the three browsers:
+
+- 49 pages could be compared with themselves, in 568 pairs of pictures. One pair, of a news site, showed a difference. In 93 a part of the page changed by itself, which was left out and named.
+- The rest was named as not compared: the site refused so many visits, sent the visitor elsewhere, or changed for more than half.
+- Small changes were made to the same pages in one of the browsers: one grey pixel, a text colour 8 steps away, a hidden icon, words that wrap, one pixel of room. Of 209 changes 206 were found. The other three were on one page of which a part changes by itself. On the pages that hold still none was missed.
+
+A picture of a small page takes about a second, and comparing two pictures of 1440 by 10,000 pixels that differ takes less than one. [CONTRIBUTING.md](CONTRIBUTING.md#measuring) tells how to repeat this.
+
 ### In a pipeline
 
 Compare the built site with the live one:
