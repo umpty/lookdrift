@@ -100,7 +100,8 @@ async function answer(
   if (file) {
     send(response, 200, file);
   } else if (inside && !inside.endsWith('/') && (await isFolder(folder, inside))) {
-    response.writeHead(301, { location: `${encodeURI(base + inside.slice(1))}/` }).end();
+    const name = inside.slice(inside.lastIndexOf('/') + 1);
+    response.writeHead(301, { location: `./${encodeURIComponent(name)}/` }).end();
   } else {
     const missing = await find(folder, '/404.html');
     if (missing) {

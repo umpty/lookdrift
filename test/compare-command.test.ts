@@ -78,12 +78,12 @@ test('tells new and gone pages, and answers that changed', async (t) => {
   const before = await site(t, ({ url }, response) => {
     response.setHeader('content-type', 'text/html');
     response.statusCode = url === '/new' ? 404 : 200;
-    response.end(page(`<a href="/old">old</a><a href="/broken">broken</a>${url}`));
+    response.end(page(`<a href="/old">old</a><a href="/broken">broken</a>`));
   });
   const after = await site(t, ({ url }, response) => {
     response.setHeader('content-type', 'text/html');
     response.statusCode = { '/old': 404, '/broken': 500 }[url ?? ''] ?? 200;
-    response.end(page(`<a href="/new">old</a><a href="/broken">broken</a>${url}`));
+    response.end(page(`<a href="/new">old</a><a href="/broken">broken</a>`));
   });
   const { status, out } = await lookdrift(['compare', ...quick, before, after]);
   assert.equal(status, 1);
@@ -167,7 +167,7 @@ test('uses a sitemap and stops at the limit, and says so', async (t) => {
     }
     response.statusCode = url === '/robots.txt' ? 404 : 200;
     response.setHeader('content-type', 'text/html');
-    response.end(page(`${url}<a href="/hidden">hidden</a>`));
+    response.end(page('<a href="/hidden">hidden</a>'));
   });
   const args = ['compare', ...quick, '--exclude', '/b*', '--max-pages', '2', address, address];
   const { status, out, err } = await lookdrift(args);
