@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { addressIn, judgeLink, pathIn, visible } from '../src/address.ts';
+import { ask } from '../src/ask.ts';
 import { onSite } from '../src/pages.ts';
 import { mayVisit, parseRobots } from '../src/robots.ts';
 import { parseSitemap } from '../src/sitemap.ts';
@@ -132,6 +135,26 @@ test('reads sitemaps', () => {
 test('sees that a page is not a sitemap', () => {
   assert.equal(parseSitemap('<!doctype html><title>Not found</title>'), undefined);
   assert.equal(parseSitemap(''), undefined);
+});
+
+test('finds a server on either address of this machine', async (t) => {
+  for (const host of ['127.0.0.1', '::1']) {
+    const server = createServer((_, response) => response.end(host));
+    server.listen(0, host);
+    const isThere = await Promise.race([
+      once(server, 'listening').then(() => true),
+      once(server, 'error').then(() => false),
+    ]);
+    if (!isThere) {
+      t.diagnostic(`${host} is not on this machine`);
+      continue;
+    }
+    t.after(() => server.close());
+    const bound = server.address();
+    const port = bound && typeof bound === 'object' ? bound.port : 0;
+    const address = new URL(`http://localhost:${port}/`);
+    assert.equal((await ask(address, address))?.body, host);
+  }
 });
 
 test('moves the addresses of the original to a copy', () => {
