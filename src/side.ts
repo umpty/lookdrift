@@ -3,6 +3,7 @@ import type { Browsers } from './browsers.ts';
 import { Cache } from './cache.ts';
 import { compare } from './compare.ts';
 import { redact } from './credentials.ts';
+import { helpFrom } from './elements.ts';
 import type { Box, Link } from './inpage.ts';
 import { UsageError } from './options.ts';
 import { decodePng, type Picture } from './png.ts';
@@ -35,8 +36,15 @@ export interface Side {
   again(path: string, look: Look, round: number): Promise<Visit>;
 }
 
-export function rectsOf(before: Picture, after: Picture): Rect[] {
-  return compare(before, after).map((change) => change.before);
+/** Where two takes of one page differ, as places in the first. */
+export function rectsOf(
+  before: Picture,
+  after: Picture,
+  boxesBefore: readonly Box[],
+  boxesAfter: readonly Box[],
+): Rect[] {
+  const help = helpFrom(before, after, boxesBefore, boxesAfter);
+  return compare(before, after, help).map((change) => change.before);
 }
 
 const mostFresh = 8;
@@ -138,7 +146,9 @@ export class LiveSide implements Side {
       return { kind: 'failed', reason: 'the browser gave no picture' };
     }
     const [last, ...others] = shot.files.map((one) => decodePng(one)).reverse();
-    const unsteady = last ? others.flatMap((other) => rectsOf(last, other)) : [];
+    const unsteady = last
+      ? others.flatMap((other) => rectsOf(last, other, shot.elements, shot.elements))
+      : [];
     return {
       kind: 'taken',
       taken: { file, unsteady, elements: shot.elements, notes },

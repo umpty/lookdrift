@@ -64,6 +64,8 @@ const wrong: [string[], RegExp][] = [
   [['compare', '--locale', 'x_y', 'a', 'b'], /--locale/],
   [['compare', '--base', '/a/../b', 'a', 'b'], /--base/],
   [['compare', '--page', 'about', 'a', 'b'], /starts with a slash/],
+  [['compare', '--report', '', 'a', 'b'], /--report/],
+  [['compare', '--report', 'x', '--no-report', 'a', 'b'], /do not go together/],
   [['compare', '--color', 'blue', 'a', 'b'], /always, never, auto/],
   [['setup', 'x'], /Unexpected argument 'x'/],
   [['take', '--json', 'a', 'b'], /--json/],

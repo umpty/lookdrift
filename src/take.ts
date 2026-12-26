@@ -167,16 +167,24 @@ async function openContext(
 class PageTime {
   readonly #page: Page;
   readonly #traffic: Traffic;
+  /** Whether the page was too slow, so that its picture may be of another moment. */
+  isBehind = false;
 
   constructor(page: Page, traffic: Traffic) {
     this.#page = page;
     this.#traffic = traffic;
   }
 
+  /** Lets time run, but no longer than it really takes. */
+  async pass(step: number): Promise<void> {
+    const work = this.#page.clock.runFor(step).then(() => true);
+    this.isBehind ||= (await within(quietTime, work)) === undefined;
+  }
+
   /** Lets time run, and waits for what the page asks for meanwhile. */
   async run(steps: readonly number[]): Promise<void> {
     for (const step of steps) {
-      await within(quietTime, this.#page.clock.runFor(step));
+      await this.pass(step);
       await within(frameTime, this.#page.evaluate(inpage.frame));
       await this.#traffic.quiet();
     }
@@ -189,7 +197,7 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   for (let top = 0; top < tallest; top += step) {
     const more = await page.evaluate(inpage.scrollDown, top);
     await within(frameTime, page.evaluate(inpage.frame));
-    await within(quietTime, page.clock.runFor(scrollTime));
+    await time.pass(scrollTime);
     if (!more) {
       break;
     }
@@ -394,6 +402,9 @@ async function portray(
   }
   await time.run(restTime);
   await within(drawTime, page.evaluate(inpage.drawn));
+  if (time.isBehind) {
+    notes.push('the scripts of the page were too slow to finish');
+  }
   notes.push(...(await hideParts(page, settings)));
   const files = await steadyPictures(page, look);
   const whole = await page.evaluate(inpage.size);

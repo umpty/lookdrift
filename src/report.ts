@@ -1,5 +1,6 @@
 import { createHash, hash } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { addressIn, visible } from './address.ts';
 import type { NamedChange } from './comparison.ts';
@@ -34,6 +35,19 @@ interface Case {
 
 /** The report cannot be written. */
 export class ReportError extends Error {}
+
+/** Throws a ReportError when a report would replace something else, or cannot be written. */
+export async function checkPlace(file: string): Promise<void> {
+  const name = visible(file);
+  const target = resolve(file);
+  const old = await lstat(target).catch(() => undefined);
+  if (old && !(old.isFile() && (await Report.isThere(file)))) {
+    throw new ReportError(`${name} is there and is not a report of lookdrift`);
+  }
+  await access(dirname(target), constants.W_OK).catch((error: unknown) => {
+    throw new ReportError(`${name} cannot be written`, { cause: error });
+  });
+}
 
 function crop(picture: Picture, { x, y, width, height }: Rect): Picture {
   const pixels = new Uint32Array(width * height);
@@ -119,15 +133,7 @@ export class Report {
   /** Writes the report as one file that needs nothing else. */
   async write(file: string, summary: Summary, settings: Settings, sides: Sides): Promise<void> {
     const target = resolve(file);
-    const old = await readFile(target, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') {
-        throw new ReportError(`${visible(file)} cannot be replaced`, { cause: error });
-      }
-      return undefined;
-    });
-    if (old !== undefined && !old.slice(0, 1000).includes(generator)) {
-      throw new ReportError(`${visible(file)} is there and is not a report of lookdrift`);
-    }
+    await checkPlace(file);
     const partial = join(dirname(target), `.${basename(target)}.partial-${process.pid}`);
     try {
       await writeFile(partial, await this.#page(summary, settings, sides), { mode: 0o600 });

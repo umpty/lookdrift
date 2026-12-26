@@ -11,7 +11,7 @@ import { setup } from './setup.ts';
 import { SnapshotError } from './snapshot.ts';
 import { SiteError } from './source.ts';
 import { takeCommand } from './take-command.ts';
-import { exitCodes, type World } from './work.ts';
+import { exitCodes, ProgressLine, type World } from './work.ts';
 
 function version(): string {
   const manifest: unknown = createRequire(import.meta.url)('../package.json');
@@ -25,6 +25,7 @@ export async function run(args: string[], world: World): Promise<number> {
   try {
     return await execute(parseCommand(args), world);
   } catch (error) {
+    new ProgressLine(world).end();
     if (error instanceof UsageError) {
       const [topic] = args;
       const line = topic === 'compare' || topic === 'take' || topic === 'setup' ? topic : undefined;

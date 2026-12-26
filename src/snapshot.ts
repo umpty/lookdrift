@@ -159,6 +159,11 @@ function readBox(value: unknown): Box {
   return [finite(x), finite(y), finite(width), finite(height), text(name), finite(content)];
 }
 
+function unpackBoxes(packed: Buffer): Box[] {
+  const content = gunzipSync(packed, { maxOutputLength: largestBoxes }).toString();
+  return listOf(JSON.parse(content), readBox);
+}
+
 export function pictureName(number: number, { browser, width, scheme }: Look): string {
   return `${`${number}`.padStart(4, '0')}-${browser}-${width}-${scheme}`;
 }
@@ -212,8 +217,7 @@ export class Snapshot implements Side {
   async #boxes(name: string): Promise<Box[]> {
     const packed = await this.#read(`${name}.json.gz`);
     try {
-      const content = gunzipSync(packed, { maxOutputLength: largestBoxes }).toString();
-      return listOf(JSON.parse(content), readBox);
+      return unpackBoxes(packed);
     } catch (error) {
       throw new SnapshotError(`${visible(this.#directory)}: ${name}.json.gz is damaged`, {
         cause: error,
@@ -297,8 +301,10 @@ export class SnapshotWriter {
     await writeFile(join(this.#partial, `${name}.json.gz`), boxes);
   }
 
-  readPicture(name: string): Promise<Buffer> {
-    return readFile(join(this.#partial, `${name}.png`));
+  async read(name: string): Promise<Pick<Taken, 'file' | 'elements'>> {
+    const file = await readFile(join(this.#partial, `${name}.png`));
+    const elements = unpackBoxes(await readFile(join(this.#partial, `${name}.json.gz`)));
+    return { file, elements };
   }
 
   async finish(manifest: Manifest): Promise<void> {

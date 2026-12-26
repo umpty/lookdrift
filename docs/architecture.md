@@ -24,7 +24,8 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 
 ## Data
 
-- A snapshot is a folder with `lookdrift.json`, for each picture a PNG file and a compressed list of where the elements are, and for each browser a card: a test picture that shows how the machine draws. `lookdrift.json` has a version. It is written in a folder beside its place and renamed when it is complete.
+- A snapshot is a folder with `lookdrift.json`, for each picture a PNG file and a compressed list of where the elements are, and for each browser a card: a test picture that shows how the machine draws. `lookdrift.json` has a version. It is written in a folder beside its place and renamed when it is complete. Only after `kill -9` or a power cut that folder stays: its name starts with a dot and holds `.partial-`, and it can be removed.
+- The report is one HTML file without a script, whose policy allows nothing but the pictures and the style in it. It is written beside its place and renamed.
 - Files that a page loads are kept in memory during a run, at most 300 MB for each browser and side, so that a site is asked once for each and not for every width.
 
 ## Flows
@@ -52,7 +53,7 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 | Credentials | `--credentials`, `LOOKDRIFT_CREDENTIALS` | Program to site | Sent to another site, or shown in a message, a report or a snapshot | Bound to one origin, also after a redirect. A file that others can read is refused. Messages about credentials name the place and never the content. They are never part of a result |
 | The site | Links on its pages | Program to site | A visit that logs out, deletes or orders | Only addresses are opened, nothing is pressed or filled in. Links with a query, and paths that end in an action such as `logout` or `delete`, are not followed |
 | The site | The number of requests | Program to site | A small server is overloaded | Two pages at a time unless told otherwise, each file once, `Crawl-delay` is respected |
-| Files of the user | The path of a snapshot | Arguments to files | Something else is overwritten | Only a folder with a snapshot is replaced, and only when asked |
+| Files of the user | The path of a snapshot or a report | Arguments to files | Something else is overwritten | Only a folder with a snapshot is replaced, and only when asked. Only a report of its own is replaced, and that is checked before the work starts |
 | Files of the user | Paths asked of the folder server | Browser to files | Files outside the folder are read | Listens on 127.0.0.1 only. The real path of each file has to be inside the folder |
 | The machine | A page with hostile scripts | Site to browser | Escape from the browser | The sandbox of the browser. Chromium starts without its own where the system does not allow one, as in a container that runs as root |
 | The terminal | Names of elements, addresses, reasons | Site to terminal | Escape codes, invisible characters | Written as codes |

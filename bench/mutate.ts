@@ -19,7 +19,6 @@ export function mutate(kind: Mutation): void {
   const visible = (selector: string, least: number, most: number) =>
     [...document.querySelectorAll<HTMLElement | SVGElement>(selector)].filter((element) => {
       const { width, height, left, top } = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
       const y = top + window.scrollY;
       const inside = left >= 0 && left + width <= document.documentElement.clientWidth && y >= 0;
       const x = left + width / 2;
@@ -31,8 +30,7 @@ export function mutate(kind: Mutation): void {
         y + height < 20_000 &&
         Math.min(width, height) >= least &&
         height <= most &&
-        style.visibility === 'visible' &&
-        Number(style.opacity) === 1 &&
+        element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
         hit !== null &&
         element.contains(hit)
       );

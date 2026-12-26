@@ -1,5 +1,5 @@
 import { type Change, compare, without } from './compare.ts';
-import { hintsFrom, pairElements, roundingFilter } from './elements.ts';
+import { helpFrom } from './elements.ts';
 import type { Box } from './inpage.ts';
 import { decodePng, type Picture } from './png.ts';
 import { area, around, near, type Rect } from './rect.ts';
@@ -152,7 +152,7 @@ class Takes {
     if (visit?.kind === 'taken') {
       const picture = decodePng(visit.taken.file);
       const [first = picture] = this.pictures;
-      this.areas.push(...rectsOf(first, picture));
+      this.areas.push(...rectsOf(first, picture, this.first.elements, visit.taken.elements));
       this.pictures.push(picture);
     }
   }
@@ -191,11 +191,7 @@ export async function comparePage(
   }
   const [old, now] = [new Takes(before, one), new Takes(after, other)];
   const [a, b] = [decodePng(one.file), decodePng(other.file)];
-  const pairs = pairElements(one.elements, other.elements);
-  const help = {
-    hints: hintsFrom(pairs),
-    isNothing: roundingFilter(a, b, one.elements, other.elements, pairs),
-  };
+  const help = helpFrom(a, b, one.elements, other.elements);
   const rounds = Math.max(before.patience, after.patience);
   let changes: Change[] = [];
   let unsteady = 0;

@@ -56,15 +56,29 @@ export function jobsFor({ jobs }: Shared, sites: readonly Live[]): number {
   return jobs ?? (own ? Math.max(2, Math.min(6, availableParallelism() - 1)) : 2);
 }
 
-export function progressLine({ err }: World, shared: Shared): (progress: Progress) => void {
-  if (shared.quiet || !err.isTTY) {
-    return () => undefined;
+/** One line on the terminal of a person that says how far the work is. */
+export class ProgressLine {
+  readonly #err: World['err'] | undefined;
+
+  constructor({ err }: World, quiet = false) {
+    this.#err = quiet || !err.isTTY ? undefined : err;
   }
-  return ({ done: number, known }) => {
-    err.write(
-      `\r\u001b[K${number} of ${count(known, 'page')}${number === known ? '\r\u001b[K' : ''}`,
-    );
-  };
+
+  start(): void {
+    this.#write('looking for pages');
+  }
+
+  #write(text: string): void {
+    this.#err?.write(`\r\u001b[K${text}`);
+  }
+
+  show({ done, known }: Progress): void {
+    this.#write(`${done} of ${count(known, 'page')}`);
+  }
+
+  end(): void {
+    this.#write('');
+  }
 }
 
 interface Tools {
