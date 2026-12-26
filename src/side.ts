@@ -1,4 +1,4 @@
-import { addressIn } from './address.ts';
+import { addressIn, pathIn } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { Cache } from './cache.ts';
 import { compare } from './compare.ts';
@@ -129,7 +129,9 @@ export class LiveSide implements Side {
     }
     const notes = shot.notes.map((note) => note.replaceAll(`${this.#at.site.origin}/`, '/'));
     if (address.pathname !== asked.pathname) {
-      notes.push(`leads to ${address.pathname}`);
+      const inside = address.pathname.startsWith(this.#at.site.pathname);
+      const path = inside ? pathIn(address, this.#at.site).split('?', 1)[0] : address.pathname;
+      notes.push(`leads to ${path}`);
     }
     const file = shot.files.at(-1);
     if (!file) {
