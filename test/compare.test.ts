@@ -113,6 +113,16 @@ test('puts the lines of a text together', () => {
   assert.deepEqual(brief(compare(before, after)), ['changed 700x882@20,20 700x882@20,20']);
 });
 
+test('sees quickly that everything is different', () => {
+  const [before, after] = [0xff0000ff, 0xff00ff00].map((colour) =>
+    new Canvas(800, 900).fill({ x: 0, y: 0, width: 800, height: 800 }, colour),
+  );
+  assert.ok(before && after);
+  const start = performance.now();
+  assert.deepEqual(brief(compare(before, after)), ['changed 800x800@0,0 800x800@0,0']);
+  assert.ok(performance.now() - start < 20_000);
+});
+
 test('shows that a page became wider than its window', () => {
   const [before, after] = [new Canvas(400, 300), new Canvas(460, 300)];
   assert.deepEqual(brief(compare(before, after)), ['added 0x300@400,0 60x300@400,0']);
