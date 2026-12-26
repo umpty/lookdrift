@@ -23,20 +23,26 @@ Run the same commands again to update.
 lookdrift compare https://example.com http://localhost:3000
 ```
 
+This is what it says about a small shop that got a banner, rounder buttons and another colour for its prices:
+
 ```
 changed  header a.login
-  /  /about  /contact  and 9 more
-  in every browser and width, such as 52x14 at 1320,24
+  /  /fiction.html  /maps.html
+  in every browser and width, such as 68x62 at 298,67
 
-added  main div.banner
+changed  main span.price
+  /  /fiction.html  /maps.html
+  in every browser and width, such as 28x11 at 41,653
+
+added  div.sale
   /
-  webkit / 390 / light, dark, 390x80 at 0,60
+  in every browser and width, such as 390x50 at 0,0
 
-2 differences on 12 of 40 pages, 720 pictures
+3 differences on 3 of 3 pages, 54 pictures
 Report in lookdrift.html
 ```
 
-Each side is an address or a folder with a built site. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. `--report` gives it another name and `--no-report` leaves it out. The exit code is 0 without differences, 1 with, 2 for a wrong call and 3 when something could not be compared.
+Each side is an address or a folder with a built site. Without other choices every page is looked at in Chromium, Firefox and WebKit, 390, 820 and 1440 pixels wide, in light and in dark. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. `--report` gives it another name and `--no-report` leaves it out. The exit code is 0 without differences, 1 with, 2 for a wrong call and 3 when something could not be compared.
 
 When the old version will be gone, take its pictures first:
 
@@ -72,7 +78,7 @@ On a site that is not on this machine it keeps to `robots.txt`, also to its `Cra
 
 What was left out is always named, in a line that starts with `note:`.
 
-There is no tolerance to set. One pixel counts, and a colour counts from a step of 3 out of 255, or of 1 where half of an area of 8 by 8 pixels has it. Below something that grew by part of a pixel, a single pixel of room is taken for the rounding that it usually is.
+There is no tolerance to set. One pixel counts, and a colour counts from a step of 3 out of 255, or of 1 where half of an area of 8 by 8 pixels has it. Where something moved, what is only rounded or smoothed in another way is not a change, and a single pixel of room there can be taken for rounding too.
 
 ### What moved is not a difference
 

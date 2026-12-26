@@ -31,22 +31,15 @@ const same: Change = {
   after: { x: 5, y: 50, width: 50, height: 5 },
 };
 
-test('takes a row for rounding when all around it moved by the same part of a pixel', () => {
-  assert.ok(
-    isRounding(
-      row,
-      [top, middle, bottom].map((box) => moved(box, 5.4)),
-    ),
-  );
+test('takes a row for rounding when all around it moved by the same amount', () => {
+  for (const down of [5.4, 5, -3]) {
+    const after = [top, middle, bottom].map((box) => moved(box, down));
+    assert.ok(isRounding(row, after));
+  }
 });
 
-test('takes a row for a change when all around it moved by whole pixels', () => {
-  assert.ok(
-    !isRounding(
-      row,
-      [top, middle, bottom].map((box) => moved(box, 5)),
-    ),
-  );
+test('takes a row for a change when nothing around it moved', () => {
+  assert.ok(!isRounding(row, [top, middle, bottom]));
 });
 
 test('takes a row for a change when one side of it moved more', () => {
@@ -69,6 +62,20 @@ test('takes what looks different for rounding only when nothing about it is diff
   assert.ok(!isRounding(same, after(moved(middle, 5.4, 0.5))));
   assert.ok(!isRounding(same, after([0, 45.4, 100, 20, 'p.middle', 9])));
   assert.ok(!isRounding(same, after([3, 45.4, 100, 20, 'p.middle', 2])));
+});
+
+test('takes smoother edges for nothing only where something moved', () => {
+  const dot = { x: 20, y: 52, width: 1, height: 1 };
+  const softer = new Canvas(100, 130).fill(dot, 0xfffafafa);
+  const all = [top, middle, bottom];
+  assert.ok(
+    isRounding(
+      same,
+      all.map((box) => moved(box, 5)),
+      softer,
+    ),
+  );
+  assert.ok(!isRounding({ ...same, after: same.before }, all, softer));
 });
 
 test('takes for a change what no shift can draw, whatever the elements say', () => {

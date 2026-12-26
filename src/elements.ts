@@ -13,7 +13,7 @@ interface Moved {
 
 const same = 0.05;
 const reach = 2;
-const softest = 6;
+const softest = 16;
 
 function rectOf([x, y, width, height]: Box): Rect {
   return { x, y, width, height };
@@ -88,30 +88,38 @@ function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Box[]
 }
 
 /**
- * Whether every pixel of an area is one of those that a shift by part of a pixel can give, or between
- * them. A row can take part in the one below and above it, because both pictures were rounded.
+ * Whether every pixel of an area is one of those around the place it came from, or between them. That
+ * is what a shift by part of a pixel can draw, where edges and slanted colours are smoothed again.
  */
 function isBetween(from: Picture, to: Picture, area: Rect, down: number): boolean {
   const least = Math.floor(down);
-  const steps = [least - 1, least, least + 1, least + 2];
   for (let y = area.y; y < area.y + area.height; y++) {
+    const rows = [least - 1, least, least + 1, least + 2]
+      .map((step) => y - step)
+      .filter((row) => row >= 0 && row < from.height);
     for (let x = area.x; x < area.x + area.width; x++) {
       const value = to.pixels[y * to.width + x] ?? 0;
-      const rows = steps.map((step) => y - step).filter((row) => row >= 0 && row < from.height);
-      const sources = rows.map((row) => from.pixels[row * from.width + x] ?? 0);
-      if (value === 0 || sources.length === 0 || sources.includes(value) || sources.includes(0)) {
-        continue;
-      }
-      for (const shift of [0, 8, 16]) {
-        const own = (value >>> shift) & 255;
-        const others = sources.map((source) => (source >>> shift) & 255);
-        if (own < Math.min(...others) - softest || own > Math.max(...others) + softest) {
-          return false;
-        }
+      const columns = [x - 1, x, x + 1].filter((column) => column >= 0 && column < from.width);
+      const sources = rows.flatMap((row) =>
+        columns.map((column) => from.pixels[row * from.width + column] ?? 0),
+      );
+      if (value !== 0 && !sources.includes(value) && !isWithin(value, sources)) {
+        return false;
       }
     }
   }
   return true;
+}
+
+function isWithin(value: number, sources: readonly number[]): boolean {
+  if (sources.length === 0 || sources.includes(0)) {
+    return true;
+  }
+  return [0, 8, 16].every((shift) => {
+    const own = (value >>> shift) & 255;
+    const others = sources.map((source) => (source >>> shift) & 255);
+    return own >= Math.min(...others) - softest && own <= Math.max(...others) + softest;
+  });
 }
 
 function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
@@ -123,14 +131,13 @@ function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
   return { before, after, down: after.y - before.y, right: after.x - before.x };
 }
 
-/** Whether all moved down or up by the same amount, and that is not a whole number of pixels. */
+/** How far all of them moved down, when that is the same for all. Undefined when it is not, or when nothing moved. */
 function movedAlike(moved: readonly (Moved | undefined)[]): number | undefined {
   const [first] = moved;
   const alike = moved.every(
     (one) => one && first && Math.abs(one.right) < same && Math.abs(one.down - first.down) < same,
   );
-  const part = first && Math.abs(first.down - Math.round(first.down)) >= same;
-  return alike && part ? first.down : undefined;
+  return alike && first && Math.abs(first.down) >= same ? first.down : undefined;
 }
 
 function isSameSize({ before, after }: Moved): boolean {
@@ -147,8 +154,10 @@ function isOneRow({ before, after }: Change): boolean {
 /**
  * Tells which changes are only another rounding. When something above grows by part of a pixel, all
  * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
- * A single row that came or went is rounding when what is above and below it moved by the same part
- * of a pixel. Anything else has to keep its content and size, and be drawn as that shift explains.
+ * A single row that came or went is rounding when what is above and below it moved by the same amount,
+ * because a row of the page itself would push what is below it further. Anything else has to keep its
+ * content and size, and be drawn as that shift explains. Browsers also smooth edges
+ * in another way when something moved by whole pixels.
  */
 export function roundingFilter(
   before: Picture,

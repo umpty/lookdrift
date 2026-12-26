@@ -104,3 +104,18 @@ test('lists the pages of a folder', async (t) => {
   const pages = ['/', '/404.html', '/about.html', '/docs/', '/docs/a%20b.html'];
   assert.deepEqual(await listPages(await folder(t, files)), pages);
 });
+
+test('lists what links in a folder lead to, once and only inside it', async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('links need rights that a test does not have');
+    return;
+  }
+  const directory = await folder(t, { 'index.html': 'start', 'v2/index.html': 'new' });
+  const outside = await folder(t, { 'index.html': 'outside' });
+  await symlink('v2', join(directory, 'latest'));
+  await symlink('index.html', join(directory, 'home.html'));
+  await symlink('.', join(directory, 'v2', 'again'));
+  await symlink(outside, join(directory, 'other'));
+  await symlink('nowhere', join(directory, 'gone.html'));
+  assert.deepEqual(await listPages(directory), ['/', '/home.html', '/v2/']);
+});

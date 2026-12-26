@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs';
-import { opendir, realpath, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 
@@ -112,19 +112,35 @@ async function answer(
   }
 }
 
-/** The paths of all pages in a folder, sorted, each as a visitor would ask for it. */
+/**
+ * The paths of all pages in a folder, sorted, each as a visitor would ask for it. Links are followed
+ * inside the folder, after everything else, and each folder is read once.
+ */
 export async function listPages(directory: string): Promise<string[]> {
   const folder = await realpath(directory);
   const found: string[] = [];
+  const read = new Set<string>();
   const walk = async (inside: string): Promise<void> => {
-    for await (const entry of await opendir(inside)) {
-      const full = join(inside, entry.name);
+    const real = await realpath(inside);
+    if (read.has(real) || !`${real}${sep}`.startsWith(folder + sep)) {
+      return;
+    }
+    read.add(real);
+    const entries = await readdir(inside, { withFileTypes: true });
+    entries.sort(
+      (one, other) =>
+        Number(one.isSymbolicLink()) - Number(other.isSymbolicLink()) ||
+        (one.name < other.name ? -1 : 1),
+    );
+    for (const entry of entries) {
       if (entry.name.startsWith('.') || skipped.has(entry.name)) {
         continue;
       }
-      if (entry.isDirectory()) {
+      const full = join(inside, entry.name);
+      const kind = entry.isSymbolicLink() ? await stat(full).catch(() => entry) : entry;
+      if (kind.isDirectory()) {
         await walk(full);
-      } else if (entry.isFile() && /\.html?$/i.test(entry.name)) {
+      } else if (kind.isFile() && /\.html?$/i.test(entry.name)) {
         const path = relative(folder, full).split(sep).join('/');
         found.push(`/${encodeURI(path).replace(/[?#]/g, encodeURIComponent)}`);
       }
