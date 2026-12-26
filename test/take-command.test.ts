@@ -60,6 +60,24 @@ test('leaves out the dark only when a site has none', async (t) => {
   }
 });
 
+test('does not leave out the dark when it could not read every file', async (t) => {
+  const start = (colour: string) =>
+    site(t, ({ url }, response) => {
+      if (url === '/moved.css') {
+        response.writeHead(302, { location: '/dark.css' }).end();
+      } else if (url === '/dark.css') {
+        response.setHeader('content-type', 'text/css');
+        response.end(`@media (prefers-color-scheme: dark) { body { background: ${colour} } }`);
+      } else {
+        response.setHeader('content-type', 'text/html');
+        response.end(page('Text<link rel="stylesheet" href="/moved.css">'));
+      }
+    });
+  const args = ['--browsers', 'chromium', '--widths', '800', '--page', '/'];
+  const sides = [await start('#123'), await start('#321')];
+  assert.equal((await lookdrift(['compare', ...args, ...sides])).status, 1);
+});
+
 test('says which pages it could not take', async (t) => {
   const address = await site(t, ({ url = '' }, response) => {
     response.setHeader('content-type', 'text/html');
