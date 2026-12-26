@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-/** An element as `[x, y, width, height, name, content]`, in the order of the document. `content` stands for its text or picture. */
+/** An element as `[x, y, width, height, name, content]`, in the order of the document. `content` stands for its text or picture and its colours. */
 export type Box = readonly [number, number, number, number, string, number];
 
 export interface Link {
@@ -11,6 +11,8 @@ export interface Link {
 /**
  * Makes chance and the finer clocks repeat themselves. The clock that stands still counts a few real
  * milliseconds in `performance.now` and in the moments of its frames, and drawings follow those.
+ * A script that waits by asking for the time over and over would wait for ever, so each question
+ * takes a little time.
  */
 export function tame(): void {
   let seed = 0x2f6e2b1;
@@ -18,8 +20,22 @@ export function tame(): void {
     seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x297a2d39) | 0;
     return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32;
   };
-  const start = Date.now();
-  performance.now = () => Date.now() - start;
+  const perMillisecond = 2000;
+  const still = Date.now;
+  const start = still();
+  let [last, asked] = [start, 0];
+  const passed = () => {
+    const now = still();
+    asked = now === last ? asked + 1 : 0;
+    last = now;
+    return now - start + asked / perMillisecond;
+  };
+  performance.now = passed;
+  Date.now = () => start + Math.floor(passed());
+  window.Date = new Proxy(Date, {
+    construct: (target, values, self) =>
+      Reflect.construct(target, values.length === 0 ? [Date.now()] : values, self),
+  });
   window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 16);
   window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 }
@@ -99,20 +115,24 @@ export function seen(notices: Record<string, string>): string[] {
     .map(([name]) => name);
 }
 
-/** Sorts selectors: those that are not CSS, and those that find something. */
-export function trySelectors(selectors: readonly string[]): { wrong: string[]; found: string[] } {
-  const wrong: string[] = [];
+/** Takes elements out of the page. Returns the selectors that found one, and those that are not CSS. */
+export function hide(selectors: readonly string[]): { found: string[]; wrong: string[] } {
   const found: string[] = [];
+  const wrong: string[] = [];
   for (const selector of selectors) {
     try {
-      if (document.querySelector(selector)) {
+      const elements = document.querySelectorAll<HTMLElement | SVGElement>(selector);
+      for (const element of elements) {
+        element.style.setProperty('display', 'none', 'important');
+      }
+      if (elements.length > 0) {
         found.push(selector);
       }
     } catch {
       wrong.push(selector);
     }
   }
-  return { wrong, found };
+  return { found, wrong };
 }
 
 export function hasFilm(): boolean {
@@ -158,13 +178,19 @@ export function elements(most: number): Box[] {
     const name = own === '' ? kind : `${kind}${element.id ? '#' : '.'}${own.slice(0, 60)}`;
     const texts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
     const picture = element instanceof HTMLImageElement ? element.currentSrc : '';
+    const style = getComputedStyle(element);
+    const paint = [
+      ...[style.color, style.backgroundColor, style.backgroundImage, style.borderColor],
+      ...[style.borderStyle, style.boxShadow, style.opacity, style.fontFamily, style.fontWeight],
+      ...[style.textDecoration, style.visibility, style.transform, style.filter],
+    ];
     found.push([
       exact(left + window.scrollX),
       exact(top + window.scrollY),
       exact(width),
       exact(height),
       name,
-      sum(texts.map((node) => node.nodeValue).join('\n') + picture),
+      sum([...texts.map((node) => node.nodeValue), picture, ...paint].join('\n')),
     ]);
     if (found.length >= most) {
       break;

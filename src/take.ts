@@ -4,6 +4,7 @@ import { firstFrame } from './gif.ts';
 import * as inpage from './inpage.ts';
 import { isAdvert, isCounter, notices } from './noise.ts';
 import { UsageError } from './options.ts';
+import { mostPixels } from './png.ts';
 import type { Look, Settings } from './settings.ts';
 
 /** What a site asks for before it shows its pages. It is only sent to the site itself. */
@@ -36,6 +37,7 @@ const openTime = 30 * second;
 const loadTime = 15 * second;
 const quietTime = 8 * second;
 const drawTime = 3 * second;
+const frameTime = 5 * second;
 const wholeTime = 90 * second;
 const settled = 150;
 const steadyTries = 8;
@@ -175,7 +177,7 @@ class PageTime {
   async run(steps: readonly number[]): Promise<void> {
     for (const step of steps) {
       await within(quietTime, this.#page.clock.runFor(step));
-      await within(second, this.#page.evaluate(inpage.frame));
+      await within(frameTime, this.#page.evaluate(inpage.frame));
       await this.#traffic.quiet();
     }
   }
@@ -186,8 +188,8 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   const step = windowHeight(width);
   for (let top = 0; top < tallest; top += step) {
     const more = await page.evaluate(inpage.scrollDown, top);
-    await within(second, page.evaluate(inpage.frame));
-    await page.clock.runFor(scrollTime);
+    await within(frameTime, page.evaluate(inpage.frame));
+    await within(quietTime, page.clock.runFor(scrollTime));
     if (!more) {
       break;
     }
@@ -199,21 +201,31 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   return page.evaluate(inpage.hiddenHeight);
 }
 
-async function steadyPictures(page: Page, look: Look, hidden: string): Promise<Buffer[]> {
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The part of a page that fits in a picture. */
+function pictureSize({ width, height }: Size, look: Look): Size {
+  const wide = Math.min(widest * look.width, Math.max(width, look.width));
+  return { width: wide, height: Math.min(height, tallest, Math.floor(mostPixels / wide)) };
+}
+
+async function steadyPictures(page: Page, look: Look): Promise<Buffer[]> {
   const files: Buffer[] = [];
   for (let attempt = 0; attempt < steadyTries; attempt++) {
-    const { width, height } = await page.evaluate(inpage.size);
+    const { width, height } = pictureSize(await page.evaluate(inpage.size), look);
     const file = await page.screenshot({
       fullPage: true,
       clip: {
         x: 0,
         y: 0,
-        width: Math.min(widest * look.width, Math.max(width, look.width)),
-        height: Math.min(tallest, height),
+        width,
+        height,
       },
       animations: 'disabled',
       caret: 'hide',
-      style: hidden,
       timeout: openTime,
     });
     if (files.at(-1)?.equals(file)) {
@@ -223,6 +235,31 @@ async function steadyPictures(page: Page, look: Look, hidden: string): Promise<B
     await pause(100 * attempt);
   }
   return files;
+}
+
+/** Takes out what the user and the settings leave out, and says what that was. */
+async function hideParts(page: Page, settings: Settings): Promise<string[]> {
+  const parts = new Set<string>();
+  for (const frame of settings.hide.length > 0 ? page.frames() : []) {
+    const { wrong, found } = await frame.evaluate(inpage.hide, settings.hide).catch((error) => {
+      if (frame === page.mainFrame()) {
+        throw error;
+      }
+      return { wrong: [], found: [] };
+    });
+    if (wrong[0] !== undefined) {
+      throw new UsageError(`--hide takes a CSS selector, not '${wrong[0]}'`);
+    }
+    for (const selector of found) {
+      parts.add(`hidden: ${selector}`);
+    }
+  }
+  const seen = settings.notices ? [] : await page.evaluate(inpage.seen, notices);
+  await page.evaluate(
+    inpage.hide,
+    seen.map((name) => notices[name] ?? ''),
+  );
+  return [...parts, ...seen.map((name) => `cookie notice of ${name} hidden`)];
 }
 
 /** Opens a page the way a new visitor does and takes its picture. More than one file means that it never held still. */
@@ -261,6 +298,7 @@ export async function take(
     await within(quietTime, Promise.all(keeping));
     return shot;
   } finally {
+    await within(quietTime, context.unrouteAll({ behavior: 'ignoreErrors' }));
     await within(quietTime, context.close());
   }
 }
@@ -356,21 +394,12 @@ async function portray(
   }
   await time.run(restTime);
   await within(drawTime, page.evaluate(inpage.drawn));
-  const { wrong, found: hits } = await page.evaluate(inpage.trySelectors, settings.hide);
-  if (wrong[0] !== undefined) {
-    throw new UsageError(`--hide takes a CSS selector, not '${wrong[0]}'`);
-  }
-  notes.push(...hits.map((selector) => `hidden: ${selector}`));
-  const hidden = [...settings.hide];
-  if (!settings.notices) {
-    const found = await page.evaluate(inpage.seen, notices);
-    notes.push(...found.map((name) => `cookie notice of ${name} hidden`));
-    hidden.push(...found.map((name) => notices[name] ?? ''));
-  }
-  const style = hidden.map((selector) => `${selector} { display: none !important; }`).join('\n');
-  const files = await steadyPictures(page, look, style);
-  if ((await page.evaluate(inpage.size)).height > tallest) {
-    notes.push(`cut off at ${tallest} pixels`);
+  notes.push(...(await hideParts(page, settings)));
+  const files = await steadyPictures(page, look);
+  const whole = await page.evaluate(inpage.size);
+  const { height } = pictureSize(whole, look);
+  if (whole.height > height) {
+    notes.push(`cut off at ${height} pixels`);
   }
   const elements = await page.evaluate(inpage.elements, mostElements);
   if (elements.length === 0 && !(await page.evaluate(inpage.hasText))) {

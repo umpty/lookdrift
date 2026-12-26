@@ -34,7 +34,7 @@ const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, tim
 /** Tries once more when something went wrong. */
 export async function visitTwice(side: Side, path: string, look: Look): Promise<Visit> {
   const visit = await side.visit(path, look);
-  if (visit.kind !== 'failed' || !side.live) {
+  if (visit.kind !== 'failed' || side.patience === 0) {
     return visit;
   }
   await pause(retryAfter);

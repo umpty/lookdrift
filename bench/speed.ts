@@ -49,7 +49,12 @@ await writeFile(join(directory, 'index.html'), `<!doctype html><title>Speed</tit
 const [server, browsers] = [await serve(directory, '/'), new Browsers()];
 for (const browser of browserNames) {
   const place = { browsers, settings: toSettings({}, Date.now()), site: server.address };
-  const side = new LiveSide({ ...place, robots: everything, credentials: undefined });
+  const side = new LiveSide({
+    ...place,
+    robots: everything,
+    credentials: undefined,
+    isFolder: true,
+  });
   const look = { browser, width: 1440, scheme: 'light' } as const;
   await side.visit('/', look);
   print(`one picture in ${browser}`, await median(9, () => side.visit('/', look)));

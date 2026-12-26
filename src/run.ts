@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { visible } from './address.ts';
+import { NobodyThere } from './ask.ts';
 import { BrowserError } from './browsers.ts';
 import { compareCommand } from './compare-command.ts';
 import { help } from './help.ts';
@@ -32,7 +33,9 @@ export async function run(args: string[], world: World): Promise<number> {
       return exitCodes.wrongUsage;
     }
     if (
-      [SiteError, SnapshotError, BrowserError, ReportError].some((kind) => error instanceof kind)
+      [NobodyThere, SiteError, SnapshotError, BrowserError, ReportError].some(
+        (kind) => error instanceof kind,
+      )
     ) {
       err.write(`lookdrift: ${error instanceof Error ? error.message : ''}\n`);
       return exitCodes.unfinished;
@@ -58,12 +61,22 @@ async function execute(command: Command, world: World): Promise<number> {
       world.out.write(`${version()}\n`);
       return exitCodes.done;
     case 'setup':
-      return (await setup(command.browsers, command.system))
-        ? exitCodes.done
-        : exitCodes.unfinished;
+      return setupCommand(command, world);
     case 'take':
       return takeCommand(command, world);
     case 'compare':
       return compareCommand(command, world);
   }
+}
+
+async function setupCommand(
+  { browsers, system }: Command & { kind: 'setup' },
+  { err }: World,
+): Promise<number> {
+  if (await setup(browsers, system, (line) => err.write(`${line}\n`))) {
+    return exitCodes.done;
+  }
+  const advice = system || process.platform !== 'linux' ? '' : '. Try: lookdrift setup --with-deps';
+  err.write(`lookdrift: the browsers are not ready${advice}\n`);
+  return exitCodes.unfinished;
 }

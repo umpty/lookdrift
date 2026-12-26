@@ -23,7 +23,7 @@ export function mutate(kind: Mutation): void {
       const y = top + window.scrollY;
       const inside = left >= 0 && left + width <= document.documentElement.clientWidth && y >= 0;
       const x = left + width / 2;
-      element.scrollIntoView({ behavior: 'instant', block: 'center' });
+      window.scrollTo({ top: y - 300, behavior: 'instant' });
       const at = element.getBoundingClientRect();
       const hit = document.elementFromPoint(x, at.top + at.height / 2);
       return (
@@ -34,7 +34,7 @@ export function mutate(kind: Mutation): void {
         style.visibility === 'visible' &&
         Number(style.opacity) === 1 &&
         hit !== null &&
-        (element.contains(hit) || hit.contains(element))
+        element.contains(hit)
       );
     });
   const middle = <T>(list: T[]) => list[Math.floor(list.length / 2)];
@@ -66,13 +66,10 @@ export function mutate(kind: Mutation): void {
       } else if (kind === 'wrap') {
         target.append(' and then some more words that did not fit on the last line before');
       } else {
-        const { top } = target.getBoundingClientRect();
-        target.style.setProperty(
-          'margin-top',
-          `${Number.parseFloat(getComputedStyle(target).marginTop) + 1}px`,
-          'important',
-        );
-        moved = target.getBoundingClientRect().top !== top;
+        const { height } = target.getBoundingClientRect();
+        const padding = Number.parseFloat(getComputedStyle(target).paddingTop) + 1;
+        target.style.setProperty('padding-top', `${padding}px`, 'important');
+        moved = Math.round(target.getBoundingClientRect().height - height) === 1;
       }
     }
     window.scrollTo({ top: 0, behavior: 'instant' });

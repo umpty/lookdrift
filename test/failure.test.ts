@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lookdrift, page, quick, site } from './site.ts';
+import { serve } from '../src/serve.ts';
+import { folder, lookdrift, page, quick, site } from './site.ts';
 
 test('names every way in which a page cannot be compared', async (t) => {
   const stranger = await site(t, (_, response) => {
@@ -45,10 +46,14 @@ test('names every way in which a page cannot be compared', async (t) => {
 });
 
 test('says that a site is not there', async () => {
-  const nowhere = 'http://127.0.0.1:1/';
-  const { status, out, err } = await lookdrift(['compare', ...quick, nowhere, nowhere]);
-  assert.deepEqual([status, out.split('\n')[0]], [3, 'Nothing was compared']);
-  assert.match(err, /^note: not compared, .*: \/$/m);
+  const { address, close } = await serve('test', '/');
+  await close();
+  const nowhere = address.href;
+  const refused = await lookdrift(['compare', ...quick, nowhere, nowhere]);
+  assert.deepEqual([refused.status, refused.out], [3, '']);
+  assert.match(refused.err, /^lookdrift: http:\/\/127\.0\.0\.1:\d+ refuses the connection/);
+  const unknown = await lookdrift(['compare', ...quick, 'http://nowhere.invalid', nowhere]);
+  assert.equal(unknown.status, 3);
 });
 
 test('goes along with a page that sends its visitor on, but not for ever', async (t) => {
@@ -65,6 +70,18 @@ test('goes along with a page that sends its visitor on, but not for ever', async
   assert.match(bad.err, /not compared, the page keeps going to other addresses: \/on/);
 });
 
+test('takes a page with scripts that wait by asking for the time', async (t) => {
+  const clocks = ['Date.now()', '+new Date()', 'performance.now()'];
+  const wait = clocks.map((now) => `for (const start = ${now}; ${now} - start < 20;);`).join('');
+  const directory = await folder(t, {
+    'index.html': page(`Text<script>setTimeout(() => { ${wait} }, 100)</script>`),
+  });
+  const start = performance.now();
+  const { status } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.equal(status, 0);
+  assert.ok(performance.now() - start < 60_000);
+});
+
 test('takes a page that is not finished in time, and says so', async (t) => {
   const address = await site(t, ({ url }, response) => {
     if (url === '/slow.png') {
@@ -76,4 +93,13 @@ test('takes a page that is not finished in time, and says so', async (t) => {
   const { status, err } = await lookdrift(['compare', ...quick, address, address]);
   assert.equal(status, 0);
   assert.match(err, /still loading after 15 s: \//);
+});
+
+test('compares the top of a page that is too large, and says so', async (t) => {
+  const directory = await folder(t, {
+    'index.html': page('<div style="width: 9000px; height: 900000px; background: #08c">'),
+  });
+  const { status, err } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.equal(status, 0);
+  assert.match(err, /^note: cut off at 18750 pixels: \/$/m);
 });

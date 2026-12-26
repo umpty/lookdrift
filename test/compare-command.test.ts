@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { isAdvert, isCounter } from '../src/noise.ts';
 import { folder, lookdrift, page, paragraphs, quick, results, site } from './site.ts';
 
 const restless = `
@@ -196,6 +197,20 @@ test('uses a sitemap and stops at the limit, and says so', async (t) => {
   assert.match(err, /note: not visited, over the limit of 2 pages: \/c\n/);
 });
 
+test('is not a visit: loads no film and lets nothing count it', async (t) => {
+  const asked: string[] = [];
+  const address = await site(t, ({ url = '' }, response) => {
+    asked.push(url);
+    response.setHeader('content-type', 'text/html');
+    const count = '<script>navigator.sendBeacon("/count", "1")</script>';
+    response.end(page(`Text<video src="/film.mp4" autoplay muted></video>${count}`));
+  });
+  const { status, err } = await lookdrift(['compare', ...quick, '--page', '/', address, address]);
+  assert.deepEqual([status, err], [0, 'note: film not played: /\n']);
+  assert.ok(asked.includes('/'));
+  assert.ok(!asked.includes('/film.mp4') && !asked.includes('/count'), asked.join());
+});
+
 test('names files that did not load', async (t) => {
   const body = '<link rel="stylesheet" href="/docs/none.css?key=hunter2">Text';
   const directory = await folder(t, { 'index.html': page(body), 'ok.css': '' });
@@ -221,6 +236,11 @@ test('hides what it is told to', async (t) => {
   const after = await folder(t, { 'index.html': body('Two') });
   const { status, err } = await lookdrift(['compare', ...quick, '--hide', '.news', before, after]);
   assert.deepEqual([status, err], [0, 'note: hidden: .news: /\n']);
+  const found = await lookdrift([
+    ...['compare', '--json', ...quick, '--hide', '.news', before],
+    await folder(t, { 'index.html': `${body('Two')}<b>More</b>` }),
+  ]);
+  assert.match(found.out, /"element":"b"/);
   const wrong = await lookdrift(['compare', ...quick, '--hide', 'p {', before, after]);
   assert.equal(wrong.status, 2);
   assert.match(wrong.err, /--hide takes a CSS selector, not 'p \{'/);
@@ -287,4 +307,11 @@ test('refuses what it cannot compare', async (t) => {
     assert.match(err, /\nusage: lookdrift compare /);
     assert.ok(!err.includes('hunter2'));
   }
+});
+
+test('knows advertisements and counters by their host', () => {
+  assert.ok(isAdvert('doubleclick.net') && isAdvert('ad.g.doubleclick.net'));
+  assert.ok(isCounter('www.google-analytics.com'));
+  assert.ok(!isAdvert('notdoubleclick.net') && !isAdvert('doubleclick.net.example.com'));
+  assert.ok(!isCounter('example.com') && !isAdvert(''));
 });

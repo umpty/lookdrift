@@ -74,6 +74,21 @@ test('says how to install a browser that is missing, and installs it', async (t)
   assert.equal(status, 0, stderr);
 });
 
+test('says that the browsers could not be installed', async (t) => {
+  const args = ['src/cli.ts', 'setup', '--browsers', 'firefox'];
+  const { status, stdout, stderr } = spawnSync(process.execPath, args, {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PLAYWRIGHT_BROWSERS_PATH: await temporary(t),
+      PLAYWRIGHT_DOWNLOAD_HOST: 'http://127.0.0.1:1',
+    },
+  });
+  assert.deepEqual([status, stdout], [3, '']);
+  assert.match(stderr, /^lookdrift: the browsers are not ready/m);
+  assert.doesNotMatch(stderr, /^\s+at /m);
+});
+
 test('writes the report into the current folder when there is something to show', async (t) => {
   const before = await folder(t, { 'index.html': page('One') });
   const after = await folder(t, { 'index.html': page('Two') });

@@ -38,6 +38,46 @@ test('remembers what changed by itself while taking', async (t) => {
   assert.match(err, /a part changes by itself/);
 });
 
+test('leaves out the dark only when a site has none', async (t) => {
+  const plain = await folder(t, { 'index.html': page('Text') });
+  const dark = await folder(t, {
+    'index.html': page('Text<link rel="stylesheet" href="/dark.css">'),
+    'dark.css': '@media (prefers-color-scheme: dark) { body { background: #123456 } }',
+  });
+  const looks = ['--browsers', 'chromium', '--widths', '800'];
+  const same = await lookdrift(['compare', ...looks, plain, plain]);
+  assert.match(same.out, /1 page, 1 picture/);
+  const snapshot = join(await temporary(t), 'before');
+  assert.match((await lookdrift(['take', ...looks, plain, snapshot])).out, /^1 page, 1 picture in/);
+  for (const args of [
+    [...looks, plain, dark],
+    [snapshot, dark],
+  ]) {
+    const { status, out } = await lookdrift(['compare', ...args]);
+    assert.equal(status, 1, out);
+    assert.match(out, /1 difference on 1 of 1 page, 2 pictures/);
+    assert.match(out, /chromium \/ 800 \/ dark/);
+  }
+});
+
+test('does not leave out the dark when it could not read every file', async (t) => {
+  const start = (colour: string) =>
+    site(t, ({ url }, response) => {
+      if (url === '/moved.css') {
+        response.writeHead(302, { location: '/dark.css' }).end();
+      } else if (url === '/dark.css') {
+        response.setHeader('content-type', 'text/css');
+        response.end(`@media (prefers-color-scheme: dark) { body { background: ${colour} } }`);
+      } else {
+        response.setHeader('content-type', 'text/html');
+        response.end(page('Text<link rel="stylesheet" href="/moved.css">'));
+      }
+    });
+  const args = ['--browsers', 'chromium', '--widths', '800', '--page', '/'];
+  const sides = [await start('#123'), await start('#321')];
+  assert.equal((await lookdrift(['compare', ...args, ...sides])).status, 1);
+});
+
 test('says which pages it could not take', async (t) => {
   const address = await site(t, ({ url = '' }, response) => {
     response.setHeader('content-type', 'text/html');

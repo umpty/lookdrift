@@ -87,9 +87,13 @@ function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Box[]
   return [above, below].filter((box) => box !== undefined);
 }
 
-/** Whether every pixel of an area is one of the two that a shift by part of a pixel can give, or between them. */
+/**
+ * Whether every pixel of an area is one of those that a shift by part of a pixel can give, or between
+ * them. A row can take part in the one below and above it, because both pictures were rounded.
+ */
 function isBetween(from: Picture, to: Picture, area: Rect, down: number): boolean {
-  const steps = [Math.floor(down), Math.ceil(down)];
+  const least = Math.floor(down);
+  const steps = [least - 1, least, least + 1, least + 2];
   for (let y = area.y; y < area.y + area.height; y++) {
     for (let x = area.x; x < area.x + area.width; x++) {
       const value = to.pixels[y * to.width + x] ?? 0;

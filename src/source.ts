@@ -87,7 +87,7 @@ export async function goLive(
     }
     const server = await serve(source.name, shared.base);
     const place = { browsers, settings, site: server.address, robots: everything };
-    const side = new LiveSide({ ...place, credentials: undefined });
+    const side = new LiveSide({ ...place, credentials: undefined, isFolder: true });
     const found = { paths, follow: false, robots: everything };
     return { side, site: server.address, found, server };
   }
@@ -106,6 +106,13 @@ export async function goLive(
     shared.pages.length > 0
       ? { paths: [], follow: false, robots: everything }
       : await findPages(site, options, leftOut);
-  const side = new LiveSide({ browsers, settings, site, robots: found.robots, credentials });
+  const side = new LiveSide({
+    browsers,
+    settings,
+    site,
+    robots: found.robots,
+    credentials,
+    isFolder: false,
+  });
   return { side, site, found, server: undefined };
 }

@@ -26,7 +26,7 @@ function some(paths: Iterable<string>): string {
 /** Says in which looks something was seen, as short as it can. */
 export function where(seen: readonly Look[], settings: Settings): string {
   const keys = new Set(seen.map(({ browser, width, scheme }) => `${browser} ${width} ${scheme}`));
-  if (keys.size === looks(settings).length) {
+  if (keys.size > 1 && keys.size === looks(settings).length) {
     return 'in every browser and width';
   }
   const browsers = settings.browsers.filter((name) => seen.some(({ browser }) => browser === name));

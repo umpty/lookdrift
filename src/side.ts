@@ -1,4 +1,4 @@
-import { addressIn } from './address.ts';
+import { addressIn, pathIn } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { Cache } from './cache.ts';
 import { compare } from './compare.ts';
@@ -28,8 +28,8 @@ export type Visit =
 
 /** One of the two things that are compared. */
 export interface Side {
-  /** Whether a second look can be taken. */
-  readonly live: boolean;
+  /** How often it is worth to look again. */
+  readonly patience: number;
   visit(path: string, look: Look): Promise<Visit>;
   /** Looks again with nothing kept from the times before. `round` counts from 1. */
   again(path: string, look: Look, round: number): Promise<Visit>;
@@ -48,11 +48,13 @@ export interface Place {
   readonly site: URL;
   readonly robots: Robots;
   readonly credentials: Credentials | undefined;
+  /** A folder gives the same files every time. */
+  readonly isFolder: boolean;
 }
 
 /** A site that is running, or a folder that is served. */
 export class LiveSide implements Side {
-  readonly live = true;
+  readonly patience: number;
   readonly #at: Place;
   readonly #caches = new Map<BrowserName, Cache>();
   readonly #fresh = new Map<string, Cache>();
@@ -60,6 +62,7 @@ export class LiveSide implements Side {
 
   constructor(place: Place) {
     this.#at = place;
+    this.patience = place.isFolder ? 1 : 3;
   }
 
   mayHaveDark(browser: BrowserName): boolean {
@@ -126,7 +129,9 @@ export class LiveSide implements Side {
     }
     const notes = shot.notes.map((note) => note.replaceAll(`${this.#at.site.origin}/`, '/'));
     if (address.pathname !== asked.pathname) {
-      notes.push(`leads to ${address.pathname}`);
+      const inside = address.pathname.startsWith(this.#at.site.pathname);
+      const path = inside ? pathIn(address, this.#at.site).split('?', 1)[0] : address.pathname;
+      notes.push(`leads to ${path}`);
     }
     const file = shot.files.at(-1);
     if (!file) {
