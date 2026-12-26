@@ -4,6 +4,7 @@ import { Cache } from './cache.ts';
 import { compare } from './compare.ts';
 import { redact } from './credentials.ts';
 import type { Box, Link } from './inpage.ts';
+import { UsageError } from './options.ts';
 import { decodePng, type Picture } from './png.ts';
 import type { Rect } from './rect.ts';
 import type { Robots } from './robots.ts';
@@ -98,6 +99,9 @@ export class LiveSide implements Side {
       const target = { address, site, ...(credentials && { credentials }) };
       return this.#judge(await take(browser, look, settings, target, cache), address);
     } catch (error) {
+      if (error instanceof UsageError) {
+        throw error;
+      }
       if (error instanceof NotAPage) {
         return { kind: 'missing' };
       }

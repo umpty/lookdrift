@@ -138,6 +138,12 @@ export class Report {
     }
   }
 
+  /** Whether a report of an earlier run is in this place, which would be wrong now. */
+  static async isThere(file: string): Promise<boolean> {
+    const old = await readFile(resolve(file), 'utf8').catch(() => '');
+    return old.slice(0, 1000).includes(generator);
+  }
+
   async #page(summary: Summary, settings: Settings, sides: Sides): Promise<string> {
     const style = await readStyle();
     const allowed = `'sha256-${hash('sha256', style, 'base64')}'`;

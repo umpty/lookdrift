@@ -12,11 +12,11 @@ lookdrift is a program that runs once and ends. It reads a folder, or asks a sit
 | `options.ts`, `credentials.ts`, `help.ts` | Turning arguments, files and environment into checked values | Nothing |
 | `source.ts`, `serve.ts` | What an argument means: a site, a folder that is served, a snapshot | Finding, sides |
 | `pages.ts`, `robots.ts`, `sitemap.ts`, `address.ts`, `ask.ts` | Finding the pages, and leaving out what is not ours to visit | Nothing |
-| `browsers.ts`, `take.ts`, `inpage.ts`, `cache.ts`, `noise.ts` | One picture of one page that holds still | Playwright |
+| `browsers.ts`, `take.ts`, `inpage.ts`, `cache.ts`, `noise.ts`, `gif.ts`, `card.ts` | One picture of one page that holds still | Playwright |
 | `side.ts`, `snapshot.ts` | The two kinds of things that can be compared behind one interface | Taking, comparing |
-| `png.ts`, `align.ts`, `compare.ts`, `rect.ts` | The difference between two pictures. No files, no browser | Nothing |
+| `png.ts`, `align.ts`, `compare.ts`, `rect.ts`, `elements.ts` | The difference between two pictures. No files, no browser | Nothing |
 | `comparison.ts`, `session.ts`, `taking.ts` | Looking again when something differs, and working through the pages | Sides, comparing |
-| `summary.ts`, `text.ts` | Putting equal changes together and saying them | Results |
+| `summary.ts`, `text.ts`, `report.ts` | Putting equal changes together, and showing them as text and as a page | Results |
 
 ## Concurrency
 
@@ -32,7 +32,7 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 ### A picture
 
 1. A new context: fixed language and time zone, the chosen width and scheme, no service workers.
-2. The clock of the page stands still from before its first script. `Math.random` starts from a fixed number. Requests for sound and film, for advertisements and for counting visitors are refused.
+2. The clock of the page stands still from before its first script. `Math.random` starts from a fixed number. Requests for sound and film, for advertisements and for counting visitors are refused. Moving pictures are held still by a setting of the browser, and in WebKit, which has none, by cutting them to their first picture.
 3. The page loads. Time runs in fixed steps, and after each step the program waits until the page asks for nothing. In between it scrolls through the page, so that lazy pictures load and what appears on scrolling has appeared.
 4. The page goes back to its start. Fonts and pictures are awaited. A page that scrolls inside itself gets a window as tall as its content.
 5. Pictures are taken until two in a row are equal. If that does not happen, where they differ is remembered as unsteady.
@@ -40,9 +40,10 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 ### A comparison
 
 1. Equal files are equal pictures.
-2. Otherwise rows are aligned the way a comparison of texts aligns lines. What is left between equal rows is split into columns where there is empty room, or aligned by column, and so on. Of all explanations the one with the smallest area wins.
-3. When something is left, both sides are taken again with nothing kept, up to two times. What differs between two takes of one side is left out on that side, and named. What still differs is the change.
-4. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
+2. Otherwise rows are aligned the way a comparison of texts aligns lines. What is left between equal rows is split into columns where there is empty room, or aligned by column, and so on. Of all explanations the one with the smallest area wins. The elements that both pages have tell where to look for repeated rows.
+3. When something above grows by part of a pixel, what follows is drawn a pixel higher or lower here and there. The places of the elements are known to a hundredth of a pixel, so this can be told from a change: every element there has to have the same content and size, and to have moved by the same amount.
+4. When something is left, both sides are taken again with nothing kept, up to two times. What differs between two takes of one side is left out on that side, and named. What still differs is the change.
+5. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
 
 ## Threats
 
@@ -53,7 +54,7 @@ One thread. `--jobs` pages are worked on at the same time, and both sides of a p
 | The site | The number of requests | Program to site | A small server is overloaded | Two pages at a time, each file once, `Crawl-delay` is respected |
 | Files of the user | The path of a snapshot | Arguments to files | Something else is overwritten | Only a folder with a snapshot is replaced, and only when asked |
 | Files of the user | Paths asked of the folder server | Browser to files | Files outside the folder are read | Listens on 127.0.0.1 only. The real path of each file has to be inside the folder |
-| The machine | A page with hostile scripts | Site to browser | Escape from the browser | The sandbox of the browser, as with any visit |
+| The machine | A page with hostile scripts | Site to browser | Escape from the browser | The sandbox of the browser. Chromium starts without its own where the system does not allow one, as in a container that runs as root |
 | The terminal | Names of elements, addresses, reasons | Site to terminal | Escape codes, invisible characters | Written as codes |
 | Memory and time | Pages, sitemaps, robots.txt, snapshots | Site to program | Endless pages, compressed bombs, slow patterns | Limits on height, bytes, pages, time and depth. No pattern of a site is turned into a regular expression |
 

@@ -1,7 +1,9 @@
-import type { Browser, BrowserContext, Page, Request } from 'playwright-core';
+import type { Browser, BrowserContext, Page, Request, Route } from 'playwright-core';
 import type { Cache } from './cache.ts';
+import { firstFrame } from './gif.ts';
 import * as inpage from './inpage.ts';
-import { isNoisy, notices } from './noise.ts';
+import { isAdvert, isCounter, notices } from './noise.ts';
+import { UsageError } from './options.ts';
 import type { Look, Settings } from './settings.ts';
 
 /** What a site asks for before it shows its pages. It is only sent to the site itself. */
@@ -66,6 +68,8 @@ async function within<T>(time: number, work: Promise<T>): Promise<T | undefined>
 class Traffic {
   readonly #open = new Set<Request>();
   readonly broken = new Set<string>();
+  /** What was refused on purpose and belongs to the page. */
+  readonly refused = new Set<string>();
   #changed = Date.now();
 
   constructor(page: Page) {
@@ -81,6 +85,10 @@ class Traffic {
       this.#done(request);
       if (!isBlocked(request)) {
         this.#report(request);
+      } else if (request.resourceType() === 'media') {
+        this.refused.add('sound or film not played');
+      } else if (isAdvert(hostOf(request))) {
+        this.refused.add('advertisements left out');
       }
     });
     page.on('response', (response) => {
@@ -110,9 +118,13 @@ class Traffic {
   }
 }
 
+function hostOf(request: Request): string {
+  return URL.parse(request.url())?.hostname ?? '';
+}
+
 function isBlocked(request: Request): boolean {
-  const host = URL.parse(request.url())?.hostname ?? '';
-  return ['media', 'ping'].includes(request.resourceType()) || isNoisy(host);
+  const host = hostOf(request);
+  return ['media', 'ping'].includes(request.resourceType()) || isAdvert(host) || isCounter(host);
 }
 
 async function openContext(
@@ -233,6 +245,8 @@ export async function take(
     await context.route('**/*', async (route) => {
       if (isBlocked(route.request())) {
         await route.abort();
+      } else if (look.browser === 'webkit' && isGif(route.request())) {
+        await answerStill(route);
       } else if (!(await cache.answer(route))) {
         await route.continue();
       }
@@ -242,6 +256,20 @@ export async function take(
     return shot;
   } finally {
     await context.close();
+  }
+}
+
+function isGif(request: Request): boolean {
+  return request.method() === 'GET' && /\.gif$/i.test(URL.parse(request.url())?.pathname ?? '');
+}
+
+/** The other browsers have a setting that keeps moving pictures still. WebKit has none. */
+async function answerStill(route: Route): Promise<void> {
+  try {
+    const response = await route.fetch({ timeout: loadTime });
+    await route.fulfill({ response, body: firstFrame(await response.body()) });
+  } catch {
+    await route.continue();
   }
 }
 
@@ -303,6 +331,11 @@ async function photograph(
   }
   await time.run(restTime);
   await within(quietTime, page.evaluate(inpage.drawn));
+  const { wrong, found: hits } = await page.evaluate(inpage.trySelectors, settings.hide);
+  if (wrong[0] !== undefined) {
+    throw new UsageError(`--hide takes a CSS selector, not '${wrong[0]}'`);
+  }
+  notes.push(...hits.map((selector) => `hidden: ${selector}`));
   const hidden = [...settings.hide];
   if (!settings.notices) {
     const found = await page.evaluate(inpage.seen, notices);
@@ -314,6 +347,7 @@ async function photograph(
   if ((await page.evaluate(inpage.size)).height > tallest) {
     notes.push(`cut off at ${tallest} pixels`);
   }
+  notes.push(...traffic.refused);
   notes.push(...[...traffic.broken].map((broken) => `not loaded: ${broken}`));
   return {
     status,

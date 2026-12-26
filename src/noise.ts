@@ -1,51 +1,63 @@
-/** Advertisements and visitor counting. Nothing of them belongs to the look of a site, and each visit gets another one. */
-const noisyHosts = [
+/** Every visit gets another advertisement, so they are not part of the look of a site. */
+const adverts = [
   'adform.net',
   'adnxs.com',
   'adroll.com',
-  'ads-twitter.com',
   'adsafeprotected.com',
   'adservice.google.com',
   'adsrvr.org',
   'amazon-adsystem.com',
-  'analytics.google.com',
-  'analytics.tiktok.com',
-  'bat.bing.com',
   'bidswitch.net',
   'casalemedia.com',
-  'chartbeat.com',
-  'chartbeat.net',
-  'clarity.ms',
   'criteo.com',
   'criteo.net',
   'doubleclick.net',
   'doubleverify.com',
-  'fullstory.com',
-  'google-analytics.com',
   'googleadservices.com',
   'googlesyndication.com',
-  'hotjar.com',
-  'hotjar.io',
-  'mixpanel.com',
   'moatads.com',
-  'mouseflow.com',
   'openx.net',
   'outbrain.com',
-  'px.ads.linkedin.com',
   'pubmatic.com',
-  'quantserve.com',
   'rubiconproject.com',
-  'scorecardresearch.com',
-  'segment.io',
   'smartadserver.com',
-  'static.ads-twitter.com',
   'taboola.com',
   'teads.tv',
   'yieldmo.com',
 ];
 
-export function isNoisy(host: string): boolean {
-  return noisyHosts.some((noisy) => host === noisy || host.endsWith(`.${noisy}`));
+/** What counts visitors shows nothing. A comparison is not a visit. */
+const counters = [
+  'ads-twitter.com',
+  'analytics.google.com',
+  'analytics.tiktok.com',
+  'bat.bing.com',
+  'chartbeat.com',
+  'chartbeat.net',
+  'clarity.ms',
+  'fullstory.com',
+  'google-analytics.com',
+  'hotjar.com',
+  'hotjar.io',
+  'mixpanel.com',
+  'mouseflow.com',
+  'px.ads.linkedin.com',
+  'quantserve.com',
+  'scorecardresearch.com',
+  'segment.io',
+  'static.ads-twitter.com',
+];
+
+function isOneOf(hosts: readonly string[], host: string): boolean {
+  return hosts.some((known) => host === known || host.endsWith(`.${known}`));
+}
+
+export function isAdvert(host: string): boolean {
+  return isOneOf(adverts, host);
+}
+
+export function isCounter(host: string): boolean {
+  return isOneOf(counters, host);
 }
 
 /** The cookie notices of the services that most sites use, with the element that holds each. */

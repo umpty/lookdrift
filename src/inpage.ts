@@ -99,6 +99,22 @@ export function seen(notices: Record<string, string>): string[] {
     .map(([name]) => name);
 }
 
+/** Sorts selectors: those that are not CSS, and those that find something. */
+export function trySelectors(selectors: readonly string[]): { wrong: string[]; found: string[] } {
+  const wrong: string[] = [];
+  const found: string[] = [];
+  for (const selector of selectors) {
+    try {
+      if (document.querySelector(selector)) {
+        found.push(selector);
+      }
+    } catch {
+      wrong.push(selector);
+    }
+  }
+  return { wrong, found };
+}
+
 export function size(): { width: number; height: number } {
   const { scrollWidth, scrollHeight } = document.scrollingElement ?? document.documentElement;
   return { width: scrollWidth, height: Math.max(1, scrollHeight) };

@@ -308,6 +308,13 @@ async function compareCommand(
   );
   summary.addLeftOut(leftOut);
   summary.sort(paths);
+  if (json) {
+    for (const [reason, missed] of leftOut) {
+      for (const path of missed) {
+        world.out.write(`${JSON.stringify({ path, state: 'left out', reason })}\n`);
+      }
+    }
+  }
   if (!json) {
     world.out.write(
       describe(
@@ -318,9 +325,10 @@ async function compareCommand(
     );
   }
   world.err.write(describeUnchecked(summary));
-  if (file !== undefined || summary.differences.size > 0) {
+  const name = file ?? 'lookdrift.html';
+  const wantsReport = file !== undefined || summary.differences.size > 0;
+  if (wantsReport || (await Report.isThere(name))) {
     const site = (source: Source) => (source.kind === 'site' ? source.address : undefined);
-    const name = file ?? 'lookdrift.html';
     await report.write(name, summary, settings, {
       before: {
         name:

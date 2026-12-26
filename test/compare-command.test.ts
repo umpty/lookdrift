@@ -26,6 +26,7 @@ test('finds no difference in a restless page, in every browser', async (t) => {
   assert.equal(all.length, 9);
   for (const result of all) {
     assert.deepEqual([result['changes'], result['unsteady']], [[], 0], out + err);
+    assert.deepEqual(result['notes'], ['sound or film not played']);
   }
   assert.equal(status, 0, out + err);
 });
@@ -203,8 +204,11 @@ test('hides what it is told to', async (t) => {
   const body = (text: string) => page(`<div class="news">${text}</div>${paragraphs(2)}`);
   const before = await folder(t, { 'index.html': body('One') });
   const after = await folder(t, { 'index.html': body('Two') });
-  const { status } = await lookdrift(['compare', ...quick, '--hide', '.news', before, after]);
-  assert.equal(status, 0);
+  const { status, err } = await lookdrift(['compare', ...quick, '--hide', '.news', before, after]);
+  assert.deepEqual([status, err], [0, 'note: hidden: .news: /\n']);
+  const wrong = await lookdrift(['compare', ...quick, '--hide', 'p {', before, after]);
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.err, /--hide takes a CSS selector, not 'p \{'/);
 });
 
 test('hides a known cookie notice unless told not to, and says so', async (t) => {

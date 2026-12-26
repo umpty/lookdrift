@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { openSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { devNull } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -89,6 +89,8 @@ test('writes the report into the current folder when there is something to show'
   assert.equal(status, 1);
   assert.match(stdout, /Report in lookdrift\.html\n$/);
   assert.deepEqual(await readdir(place), ['lookdrift.html']);
+  assert.equal(compare(before, before).status, 0);
+  assert.match(await readFile(join(place, 'lookdrift.html'), 'utf8'), /<h1>No differences<\/h1>/);
 });
 
 test('leaves nothing behind when it is stopped', {

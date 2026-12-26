@@ -30,14 +30,23 @@ export class Browsers {
     if (this.#closed) {
       throw new BrowserError('the run was ended');
     }
-    const playwright = await import('playwright-core');
-    try {
-      return await playwright[name].launch({
+    const { [name]: kind } = await import('playwright-core');
+    const launch = (chromiumSandbox: boolean) =>
+      kind.launch({
+        chromiumSandbox,
         handleSIGINT: false,
         handleSIGTERM: false,
         handleSIGHUP: false,
         ...(name === 'chromium' && { args: ['--blink-settings=imageAnimationPolicy=2'] }),
         ...(name === 'firefox' && { firefoxUserPrefs: { 'image.animation_mode': 'none' } }),
+      });
+    try {
+      // Chromium does not start with its sandbox as root and where the system forbids it.
+      return await launch(true).catch((error: unknown) => {
+        if (/sandbox/i.test(String(error)) && name === 'chromium') {
+          return launch(false);
+        }
+        throw error;
       });
     } catch (error) {
       throw new BrowserError(explain(name, String(error)), { cause: error });
