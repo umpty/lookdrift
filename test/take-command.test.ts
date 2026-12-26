@@ -38,6 +38,28 @@ test('remembers what changed by itself while taking', async (t) => {
   assert.match(err, /a part changes by itself/);
 });
 
+test('leaves out the dark only when a site has none', async (t) => {
+  const plain = await folder(t, { 'index.html': page('Text') });
+  const dark = await folder(t, {
+    'index.html': page('Text<link rel="stylesheet" href="/dark.css">'),
+    'dark.css': '@media (prefers-color-scheme: dark) { body { background: #123456 } }',
+  });
+  const looks = ['--browsers', 'chromium', '--widths', '800'];
+  const same = await lookdrift(['compare', ...looks, plain, plain]);
+  assert.match(same.out, /1 page, 1 picture/);
+  const snapshot = join(await temporary(t), 'before');
+  assert.match((await lookdrift(['take', ...looks, plain, snapshot])).out, /^1 page, 1 picture in/);
+  for (const args of [
+    [...looks, plain, dark],
+    [snapshot, dark],
+  ]) {
+    const { status, out } = await lookdrift(['compare', ...args]);
+    assert.equal(status, 1, out);
+    assert.match(out, /1 difference on 1 of 1 page, 2 pictures/);
+    assert.match(out, /chromium \/ 800 \/ dark/);
+  }
+});
+
 test('says which pages it could not take', async (t) => {
   const address = await site(t, ({ url = '' }, response) => {
     response.setHeader('content-type', 'text/html');
