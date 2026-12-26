@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { run, type World } from './run.ts';
+import { run } from './run.ts';
+import type { World } from './work.ts';
 
 const cleanup: World['cleanup'] = new Set();
 const signals = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };

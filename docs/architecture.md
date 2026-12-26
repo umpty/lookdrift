@@ -8,7 +8,7 @@ lookdrift is a program that runs once and ends. It reads a folder, or asks a sit
 
 | Component | Responsible for | May depend on |
 |---|---|---|
-| `cli.ts`, `run.ts` | Signals, exit codes, the commands | Everything below |
+| `cli.ts`, `run.ts`, `work.ts`, `take-command.ts`, `compare-command.ts` | Signals, exit codes, the commands | Everything below |
 | `options.ts`, `credentials.ts`, `help.ts` | Turning arguments, files and environment into checked values | Nothing |
 | `source.ts`, `serve.ts` | What an argument means: a site, a folder that is served, a snapshot | Finding, sides |
 | `pages.ts`, `robots.ts`, `sitemap.ts`, `address.ts`, `ask.ts` | Finding the pages, and leaving out what is not ours to visit | Nothing |
