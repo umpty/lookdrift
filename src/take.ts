@@ -35,6 +35,7 @@ const second = 1000;
 const openTime = 30 * second;
 const loadTime = 15 * second;
 const quietTime = 8 * second;
+const wholeTime = 90 * second;
 const settled = 150;
 const steadyTries = 8;
 const scrollTime = 100;
@@ -251,11 +252,15 @@ export async function take(
         await route.continue();
       }
     });
-    const shot = await photograph(page, traffic, look, settings, target.address);
+    const work = photograph(page, traffic, look, settings, target.address);
+    const shot = await within(wholeTime, work);
+    if (!shot) {
+      throw new TakeError(`the page was not done after ${wholeTime / second} seconds`);
+    }
     await within(quietTime, Promise.all(keeping));
     return shot;
   } finally {
-    await context.close();
+    await within(quietTime, context.close());
   }
 }
 
@@ -347,13 +352,17 @@ async function photograph(
   if ((await page.evaluate(inpage.size)).height > tallest) {
     notes.push(`cut off at ${tallest} pixels`);
   }
+  const elements = await page.evaluate(inpage.elements, mostElements);
+  if (elements.length === 0) {
+    notes.push('there is nothing to see');
+  }
   notes.push(...traffic.refused);
   notes.push(...[...traffic.broken].map((broken) => `not loaded: ${broken}`));
   return {
     status,
     address: page.url(),
     files,
-    elements: await page.evaluate(inpage.elements, mostElements),
+    elements,
     links: await page.evaluate(inpage.links),
     notes,
   };

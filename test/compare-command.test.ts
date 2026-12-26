@@ -126,6 +126,21 @@ test('does not call a page equal that never holds still', async (t) => {
   assert.match(err, /not compared, most of it changes by itself: \//);
 });
 
+test('says that there is nothing to see', async (t) => {
+  const directory = await folder(t, {
+    'index.html': '<!doctype html><script src="/a.js"></script>',
+  });
+  const { err } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.match(err, /^note: there is nothing to see: \/$/m);
+  assert.match(err, /^note: not loaded: \/a\.js: \/$/m);
+});
+
+test('does not call it done when a page that was asked for is not there', async (t) => {
+  const directory = await folder(t, { 'index.html': page('Text') });
+  const args = ['compare', ...quick, '--page', '/', '--page', '/none', directory, directory];
+  assert.equal((await lookdrift(args)).status, 3);
+});
+
 test('says when nothing could be compared', async (t) => {
   const broken = await site(t, (_, response) => {
     response.statusCode = 503;

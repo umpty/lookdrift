@@ -307,6 +307,7 @@ async function compareCommand(
     },
   );
   summary.addLeftOut(leftOut);
+  summary.demand(shared.pages);
   summary.sort(paths);
   if (json) {
     for (const [reason, missed] of leftOut) {

@@ -46,6 +46,12 @@ export class Summary {
     }
   }
 
+  /** Pages that were asked for by name have to be there. */
+  demand(paths: readonly string[]): void {
+    const seen = paths.filter((path) => this.pages.has(path));
+    this.failures += paths.length - seen.length;
+  }
+
   /** Puts the pages in the order they were found in. They are done in another one. */
   sort(paths: readonly string[]): void {
     const order = new Map(paths.map((path, at) => [path, at]));
