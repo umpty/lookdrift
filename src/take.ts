@@ -38,6 +38,7 @@ const quietTime = 8 * second;
 const wholeTime = 90 * second;
 const settled = 150;
 const steadyTries = 8;
+const mostHops = 4;
 const scrollTime = 100;
 const firstTime = [50, second];
 const restTime = [second, 3 * second, 5 * second];
@@ -320,8 +321,27 @@ async function photograph(
   settings: Settings,
   address: URL,
 ): Promise<Shot> {
-  const notes: string[] = [];
   const status = await open(page, address);
+  for (let hops = 0; hops < mostHops; hops++) {
+    try {
+      return { status, ...(await portray(page, traffic, look, settings)) };
+    } catch (error) {
+      // A page may send its visitor on with a script, at any moment.
+      if (!/context was destroyed|because of a navigation/i.test(String(error))) {
+        throw error;
+      }
+    }
+  }
+  throw new TakeError('the page keeps going to other addresses');
+}
+
+async function portray(
+  page: Page,
+  traffic: Traffic,
+  look: Look,
+  settings: Settings,
+): Promise<Omit<Shot, 'status'>> {
+  const notes: string[] = [];
   await page.waitForLoadState('load', { timeout: loadTime }).catch(() => {
     notes.push('still loading after 15 s');
   });
@@ -353,13 +373,12 @@ async function photograph(
     notes.push(`cut off at ${tallest} pixels`);
   }
   const elements = await page.evaluate(inpage.elements, mostElements);
-  if (elements.length === 0) {
+  if (elements.length === 0 && !(await page.evaluate(inpage.hasText))) {
     notes.push('there is nothing to see');
   }
   notes.push(...traffic.refused);
   notes.push(...[...traffic.broken].map((broken) => `not loaded: ${broken}`));
   return {
-    status,
     address: page.url(),
     files,
     elements,

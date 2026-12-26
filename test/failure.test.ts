@@ -51,6 +51,20 @@ test('says that a site is not there', async () => {
   assert.match(err, /^note: not compared, .*: \/$/m);
 });
 
+test('goes along with a page that sends its visitor on, but not for ever', async (t) => {
+  const address = await site(t, ({ url = '' }, response) => {
+    response.setHeader('content-type', 'text/html');
+    const go = (where: string) => `<script>setTimeout(() => { location = ${where} }, 20)</script>`;
+    const scripts: Record<string, string> = { '/': go("'/end'"), '/end': '' };
+    response.end(page(`Text ${scripts[url] ?? go("'/on?' + Math.random() + Date.now()")}`));
+  });
+  const good = await lookdrift(['compare', ...quick, '--page', '/', address, address]);
+  assert.deepEqual([good.status, good.err], [0, 'note: leads to /end: /\n']);
+  const bad = await lookdrift(['compare', ...quick, '--page', '/on', address, address]);
+  assert.equal(bad.status, 3);
+  assert.match(bad.err, /not compared, the page keeps going to other addresses: \/on/);
+});
+
 test('takes a page that is not finished in time, and says so', async (t) => {
   const address = await site(t, ({ url }, response) => {
     if (url === '/slow.png') {

@@ -115,6 +115,10 @@ export function trySelectors(selectors: readonly string[]): { wrong: string[]; f
   return { wrong, found };
 }
 
+export function hasText(): boolean {
+  return (document.body?.innerText ?? '').trim() !== '';
+}
+
 export function size(): { width: number; height: number } {
   const { scrollWidth, scrollHeight } = document.scrollingElement ?? document.documentElement;
   return { width: scrollWidth, height: Math.max(1, scrollHeight) };
