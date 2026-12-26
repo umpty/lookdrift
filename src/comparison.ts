@@ -65,7 +65,11 @@ export function findElement(
 
 /** The part of a picture that is not compared, from 0 to 1. */
 function share({ pixels }: Picture): number {
-  return pixels.reduce((count, value) => (value === 0 ? count + 1 : count), 0) / pixels.length;
+  let left = 0;
+  for (const value of pixels) {
+    left += value === 0 ? 1 : 0;
+  }
+  return left / pixels.length;
 }
 
 /** Gives each change the name of its element. What changed in one small element is one change. */
@@ -131,19 +135,21 @@ function answers(before: Visit, after: Visit): Outcome {
 class Takes {
   readonly #side: Side;
   readonly first: Taken;
+  readonly picture: Picture;
   readonly pictures: Picture[];
   readonly areas: Rect[];
 
   constructor(side: Side, first: Taken) {
     this.#side = side;
     this.first = first;
-    this.pictures = [decodePng(first.file)];
+    this.picture = decodePng(first.file);
+    this.pictures = [this.picture];
     this.areas = [...first.unsteady];
   }
 
   /** The first picture without what changes by itself. */
-  steady(picture: Picture): Picture {
-    return without(picture, this.areas);
+  steady(): Picture {
+    return without(this.picture, this.areas);
   }
 
   async again(path: string, look: Look, round: number): Promise<void> {
@@ -151,8 +157,7 @@ class Takes {
       round <= this.#side.patience ? await this.#side.again(path, look, round) : undefined;
     if (visit?.kind === 'taken') {
       const picture = decodePng(visit.taken.file);
-      const [first = picture] = this.pictures;
-      this.areas.push(...rectsOf(first, picture, this.first.elements, visit.taken.elements));
+      this.areas.push(...rectsOf(this.picture, picture, this.first.elements, visit.taken.elements));
       this.pictures.push(picture);
     }
   }
@@ -190,7 +195,7 @@ export async function comparePage(
     return { kind: 'compared', changes: [], unsteady: 0, notes };
   }
   const [old, now] = [new Takes(before, one), new Takes(after, other)];
-  const [a, b] = [decodePng(one.file), decodePng(other.file)];
+  const [a, b] = [old.picture, now.picture];
   const help = helpFrom(a, b, one.elements, other.elements);
   const rounds = Math.max(before.patience, after.patience);
   let changes: Change[] = [];
@@ -199,7 +204,7 @@ export async function comparePage(
     if (round > 0) {
       await Promise.all([old.again(path, look, round), now.again(path, look, round)]);
     }
-    const [steadyBefore, steadyAfter] = [old.steady(a), now.steady(b)];
+    const [steadyBefore, steadyAfter] = [old.steady(), now.steady()];
     unsteady = Math.max(share(steadyBefore), share(steadyAfter));
     changes = compare(steadyBefore, steadyAfter, help).filter(
       (change) => !isBeside(change, old.areas, now.areas),
