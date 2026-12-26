@@ -1,0 +1,32 @@
+{
+  "name": "lookdrift",
+  "version": "0.1.0",
+  "description": "Shows what a change does to the look of a website, with every page before and after in three browsers",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/umpty/lookdrift.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "lookdrift": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "knip": "^6.56.2",
+    "typescript": "^7.1.2"
+  }
+}
