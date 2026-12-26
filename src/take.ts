@@ -35,6 +35,7 @@ const second = 1000;
 const openTime = 30 * second;
 const loadTime = 15 * second;
 const quietTime = 8 * second;
+const drawTime = 3 * second;
 const wholeTime = 90 * second;
 const settled = 150;
 const steadyTries = 8;
@@ -117,6 +118,7 @@ class Traffic {
     while (Date.now() < end && (this.#open.size > 0 || Date.now() - this.#changed < settled)) {
       await pause(50);
     }
+    this.#open.clear();
   }
 }
 
@@ -195,7 +197,7 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   await time.run([scrollTime]);
   await page.evaluate(inpage.rest);
   await time.run([scrollTime]);
-  await within(quietTime, page.evaluate(inpage.drawn));
+  await within(drawTime, page.evaluate(inpage.drawn));
   return page.evaluate(inpage.hiddenHeight);
 }
 
@@ -355,7 +357,7 @@ async function portray(
     await showAll(page, time, look.width);
   }
   await time.run(restTime);
-  await within(quietTime, page.evaluate(inpage.drawn));
+  await within(drawTime, page.evaluate(inpage.drawn));
   const { wrong, found: hits } = await page.evaluate(inpage.trySelectors, settings.hide);
   if (wrong[0] !== undefined) {
     throw new UsageError(`--hide takes a CSS selector, not '${wrong[0]}'`);

@@ -43,6 +43,7 @@ export function mutate(kind: Mutation): void {
       (element) => (element.textContent ?? '').trim().length > 20,
     );
     const icons = visible('svg, img', 10, 64);
+    let moved = true;
     const target = middle(kind === 'icon' ? icons : texts);
     if (target) {
       if (kind === 'pixel') {
@@ -65,14 +66,16 @@ export function mutate(kind: Mutation): void {
       } else if (kind === 'wrap') {
         target.append(' and then some more words that did not fit on the last line before');
       } else {
+        const { top } = target.getBoundingClientRect();
         target.style.setProperty(
           'margin-top',
           `${Number.parseFloat(getComputedStyle(target).marginTop) + 1}px`,
           'important',
         );
+        moved = target.getBoundingClientRect().top !== top;
       }
     }
     window.scrollTo({ top: 0, behavior: 'instant' });
-    Object.assign(window, { mutated: target !== undefined });
+    Object.assign(window, { mutated: target !== undefined && moved });
   }, 9000);
 }
