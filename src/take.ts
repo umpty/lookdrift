@@ -4,6 +4,7 @@ import { firstFrame } from './gif.ts';
 import * as inpage from './inpage.ts';
 import { isAdvert, isCounter, notices } from './noise.ts';
 import { UsageError } from './options.ts';
+import { mostPixels } from './png.ts';
 import type { Look, Settings } from './settings.ts';
 
 /** What a site asks for before it shows its pages. It is only sent to the site itself. */
@@ -199,17 +200,28 @@ async function showAll(page: Page, time: PageTime, width: number): Promise<numbe
   return page.evaluate(inpage.hiddenHeight);
 }
 
+interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The part of a page that fits in a picture. */
+function pictureSize({ width, height }: Size, look: Look): Size {
+  const wide = Math.min(widest * look.width, Math.max(width, look.width));
+  return { width: wide, height: Math.min(height, tallest, Math.floor(mostPixels / wide)) };
+}
+
 async function steadyPictures(page: Page, look: Look): Promise<Buffer[]> {
   const files: Buffer[] = [];
   for (let attempt = 0; attempt < steadyTries; attempt++) {
-    const { width, height } = await page.evaluate(inpage.size);
+    const { width, height } = pictureSize(await page.evaluate(inpage.size), look);
     const file = await page.screenshot({
       fullPage: true,
       clip: {
         x: 0,
         y: 0,
-        width: Math.min(widest * look.width, Math.max(width, look.width)),
-        height: Math.min(tallest, height),
+        width,
+        height,
       },
       animations: 'disabled',
       caret: 'hide',
@@ -383,8 +395,10 @@ async function portray(
   await within(drawTime, page.evaluate(inpage.drawn));
   notes.push(...(await hideParts(page, settings)));
   const files = await steadyPictures(page, look);
-  if ((await page.evaluate(inpage.size)).height > tallest) {
-    notes.push(`cut off at ${tallest} pixels`);
+  const whole = await page.evaluate(inpage.size);
+  const { height } = pictureSize(whole, look);
+  if (whole.height > height) {
+    notes.push(`cut off at ${height} pixels`);
   }
   const elements = await page.evaluate(inpage.elements, mostElements);
   if (elements.length === 0 && !(await page.evaluate(inpage.hasText))) {

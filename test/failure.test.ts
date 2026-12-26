@@ -89,3 +89,12 @@ test('takes a page that is not finished in time, and says so', async (t) => {
   assert.equal(status, 0);
   assert.match(err, /still loading after 15 s: \//);
 });
+
+test('compares the top of a page that is too large, and says so', async (t) => {
+  const directory = await folder(t, {
+    'index.html': page('<div style="width: 9000px; height: 900000px; background: #08c">'),
+  });
+  const { status, err } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.equal(status, 0);
+  assert.match(err, /^note: cut off at 18750 pixels: \/$/m);
+});

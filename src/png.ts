@@ -10,7 +10,8 @@ export interface Picture {
 export class PngError extends Error {}
 
 const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const mostPixels = 200_000_000;
+/** More would not fit in memory a few times. */
+export const mostPixels = 45_000_000;
 const opaque = 0xff000000;
 
 interface Header {
