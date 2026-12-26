@@ -64,7 +64,7 @@ export function isCounter(host: string): boolean {
 export const notices: Record<string, string> = {
   Axeptio: '#axeptio_overlay',
   Borlabs: '#BorlabsCookieBox',
-  Civic: '#ccc',
+  Civic: '#ccc:has(#ccc-module, #ccc-notify)',
   Complianz: '#cmplz-cookiebanner-container',
   Consentmanager: '#cmpwrapper, #cmpbox, #cmpbox2',
   CookieFirst: '.cookiefirst-root',
