@@ -39,7 +39,8 @@ test('opens a protected site, and tells its credentials to nobody else', async (
   const outside: Seen[] = [];
   const other = await site(t, ({ url = '', headers }, response) => {
     outside.push({ url, told: `${headers.authorization ?? ''} ${headers.cookie ?? ''}` });
-    response.writeHead(404, { 'content-type': 'text/html' }).end(page('Elsewhere'));
+    const challenge = { 'www-authenticate': 'Basic realm="x"', 'content-type': 'text/html' };
+    response.writeHead(401, challenge).end(page('Elsewhere'));
   });
   const elsewhere = other.replace('127.0.0.1', 'localhost');
   const before = await site(t, guarded('Old', elsewhere, []));
