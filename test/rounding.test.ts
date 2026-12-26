@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { folder, lookdrift, page, results } from './site.ts';
 
 const style = `body { font: 16px/25.6px sans-serif; } p { margin: 10.3px; border: 1px solid #888; }
@@ -12,19 +12,37 @@ function body(change: (word: string) => string = (word) => `<p>${word}</p>`): st
   return words.map((word) => `${change(word)}<i></i>`).join('');
 }
 
-async function differences(before: string, after: string, t: Parameters<typeof folder>[0]) {
-  const one = await folder(t, { 'index.html': page(before, style) });
-  const other = await folder(t, { 'index.html': page(after, style) });
+interface Site {
+  readonly body: string;
+  readonly picture?: string;
+}
+
+function drawing(colour: string): string {
+  const shape = `<circle cx="10" cy="10" r="6" fill="${colour}"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">${shape}</svg>`;
+}
+
+async function differences(before: Site, after: Site, t: TestContext) {
+  const [one, other] = [before, after].map(({ body: text, picture = '' }) =>
+    folder(t, { 'index.html': page(text, style), 'a.svg': picture }),
+  );
   const looks = ['--widths', '390', '--schemes', 'light'];
-  const { out } = await lookdrift(['compare', '--json', ...looks, one, other]);
-  return results(out).map(({ browser, changes }) => {
-    const found = Array.isArray(changes) ? changes : [];
+  const sides = [(await one) ?? '', (await other) ?? ''];
+  const { out, err } = await lookdrift(['compare', '--json', ...looks, ...sides]);
+  const all = results(out);
+  assert.equal(all.length, 3, err);
+  return all.map(({ browser, changes: seen }) => {
+    const found = Array.isArray(seen) ? seen : [];
     return { browser, found: found.map(({ kind, element }) => `${kind} ${element}`) };
   });
 }
 
 test('shows a banner alone, also when what follows moves by part of a pixel', async (t) => {
-  for (const { browser, found } of await differences(body(), banner + body(), t)) {
+  for (const { browser, found } of await differences(
+    { body: body() },
+    { body: banner + body() },
+    t,
+  )) {
     assert.deepEqual(found, ['added div.banner'], `${browser}`);
   }
 });
@@ -40,9 +58,21 @@ const changes = {
 for (const [name, text] of Object.entries(changes)) {
   test(`still finds ${name} below a banner that moves it by part of a pixel`, async (t) => {
     const after = banner + body((word) => (word === 'hazel' ? text : `<p>${word}</p>`));
-    for (const { browser, found } of await differences(body(), after, t)) {
+    for (const { browser, found } of await differences({ body: body() }, { body: after }, t)) {
       assert.ok(found.includes('added div.banner'), `${browser} ${found}`);
       assert.ok(found.length > 1 && found.length < 5, `${browser} ${found}`);
     }
   });
 }
+
+test('still finds another picture at the same address below a banner', async (t) => {
+  const text = '<img src="/a.svg" alt="" width="20" height="20">';
+  const before = { body: text + body(), picture: drawing('#4a7') };
+  const after = { body: banner + text + body(), picture: drawing('#7a4') };
+  for (const { browser, found } of await differences(before, after, t)) {
+    assert.ok(
+      found.some((one) => one.startsWith('changed')),
+      `${browser} ${found}`,
+    );
+  }
+});

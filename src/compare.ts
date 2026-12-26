@@ -122,7 +122,7 @@ function numbered(a: number[], b: number[]): [Uint32Array, Uint32Array] {
   return [Uint32Array.from(a, number), Uint32Array.from(b, number)];
 }
 
-/** Aligns between the places where the same things begin. Undefined when there are none. */
+/** Aligns between the places where the same things begin, and never across them. Undefined when there are none. */
 function alignByHints(
   a: Part,
   b: Part,
@@ -133,8 +133,8 @@ function alignByHints(
   for (const { x, width, before: from, after: to } of a.hints ?? []) {
     const beside = x >= a.rect.x + a.rect.width || x + width <= a.rect.x;
     const [one, other] = [from - a.rect.y, to - b.rect.y];
-    const inside = one > 0 && one < before.length && other > 0 && other < after.length;
-    if (inside && !beside) {
+    const inside = one >= 0 && one < before.length && other >= 0 && other < after.length;
+    if (inside && !beside && one + other > 0) {
       places.push([one, other]);
     }
   }
@@ -149,8 +149,11 @@ function alignByHints(
       for (const run of align(before.subarray(from, one), after.subarray(to, other), 'all')) {
         runs.push({ before: run.before + from, after: run.after + to, length: run.length });
       }
-      [from, to] = [one, other];
     }
+    if (one > from || other > to) {
+      runs.push({ before: one, after: other, length: 0 });
+    }
+    [from, to] = [one, other];
   }
   return runs;
 }
@@ -312,7 +315,7 @@ function byLines(a: Part, b: Part, axis: Axis, depth: number): Change[][] {
     return (
       !empty &&
       runs.length > 0 &&
-      (telling || onlyRoom) &&
+      (telling || onlyRoom || runs === hinted) &&
       !ways.slice(0, index).some((other) => isDeepStrictEqual(runs, other))
     );
   });
