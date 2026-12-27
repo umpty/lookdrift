@@ -4,8 +4,6 @@
 
 Shows what a change does to the look of a website, with every page before and after in three browsers.
 
-Not released yet.
-
 ## Install and update
 
 ```sh
@@ -105,7 +103,7 @@ A banner at the top of a page is one difference: the banner. The rest of the pag
 
 ### Measured
 
-On 27 December 2026, on Linux workers of GitHub, with the fifty public pages in [bench/pages.txt](bench/pages.txt), 390 and 1440 pixels wide, in light and dark, in the three browsers:
+On 27 December 2026, on Linux workers of GitHub, with the fifty public pages in [bench/pages.txt](bench/pages.txt), 390 and 1440 pixels wide, in light and dark, in the three browsers. It was measured in two runs, just before the last changes for v0.1.0:
 
 - 49 pages could be compared with themselves, in 575 pairs of pictures. Three of the pairs showed a difference. In 92 a part of the page changed by itself, which was left out and named.
 - The rest was named as not compared: the site refused so many visits, sent the visitor elsewhere, or changed for more than half.
