@@ -58,6 +58,8 @@ lookdrift take https://example.com before
 lookdrift compare before https://example.com
 ```
 
+Pages that were not asked for with `take --page` are named as not compared, not as new.
+
 More examples:
 
 ```sh
@@ -112,7 +114,7 @@ On 27 December 2026, on Linux workers of GitHub, with the fifty public pages in 
 
 Random pages with one random change each, with text, web components, frames, `::before`, drawings and parts that scroll: of 1395 changes that can be seen 1395 were found. Without a change none of 720 showed a difference below such a banner, and five of 720 below an advertisement that has another height and another text at each visit.
 
-A picture of a small page takes about a second, and comparing two pictures of 1440 by 10,000 pixels that differ takes one or two. A long page that changes by itself and also moved can take minutes. [CONTRIBUTING.md](CONTRIBUTING.md#measuring) tells how to repeat this.
+A picture of a small page takes about a second, and comparing two pictures of 1440 by 10,000 pixels that differ takes one or two. A long page that changes by itself and also moved can take minutes, and with `--jobs 1` about 1 GB of memory at 1440 by 1,700 pixels and 2 GB at 3,400. `--jobs 1` keeps it to one page at a time, and `--hide` leaves out the part that changes. [CONTRIBUTING.md](CONTRIBUTING.md#measuring) tells how to repeat this.
 
 ### In a pipeline
 

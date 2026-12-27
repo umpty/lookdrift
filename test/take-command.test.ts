@@ -24,6 +24,21 @@ test('compares a site with pictures of an earlier moment', async (t) => {
   assert.match(changed.out, /2 differences on 2 of 3 pages/);
 });
 
+test('knows nothing of the pages that a snapshot was not asked for', async (t) => {
+  const pages = { 'index.html': page('Start'), 'a.html': page('Same'), 'b.html': page('Other') };
+  const directory = await folder(t, pages);
+  const snapshot = join(await temporary(t), 'before');
+  const taken = await lookdrift(['take', ...quick, '--page', '/a.html', directory, snapshot]);
+  assert.equal(taken.status, 0, taken.err);
+  const rest = await lookdrift(['compare', snapshot, directory]);
+  assert.equal(rest.status, 0, rest.out + rest.err);
+  assert.match(rest.out, /1 page, 1 picture/);
+  assert.match(rest.err, /not compared, the snapshot was made of other pages: \/ {2}\/b\.html\n/);
+  const other = await lookdrift(['compare', '--page', '/b.html', snapshot, directory]);
+  assert.equal(other.status, 3, other.out + other.err);
+  assert.match(other.err, /not compared, the snapshot was made of other pages: \/b\.html\n/);
+});
+
 test('remembers what changed by itself while taking', async (t) => {
   let visits = 0;
   const address = await site(t, (_, response) => {

@@ -58,9 +58,11 @@ function choosePages(
     'manifest' in before ? before.manifest.pages.map(({ path }) => path) : before.found.paths;
   const known = new Set(oldPaths);
   const isKnown = (path: string) => {
-    const lost = old?.cut === true && !known.has(path);
+    const isOther = old !== undefined && old.asked.length > 0;
+    const lost = (isOther || old?.cut === true) && !known.has(path);
     if (lost) {
-      leaveOut(leftOut, 'not compared, the snapshot stopped at its limit before it', path);
+      const reason = isOther ? 'was made of other pages' : 'stopped at its limit before it';
+      leaveOut(leftOut, `not compared, the snapshot ${reason}`, path);
     }
     return !lost;
   };
@@ -85,13 +87,14 @@ function choosePages(
     ];
     return wanted({ ...shared, pages: [] }, paths, tools);
   };
-  const paths = [
-    ...onlyNew(oldPaths, 'before'),
-    ...onlyNew(after.found.paths, 'after').filter(isKnown),
-  ];
+  const isAsked = shared.pages.length > 0;
+  const paths = isAsked
+    ? []
+    : [...onlyNew(oldPaths, 'before'), ...onlyNew(after.found.paths, 'after').filter(isKnown)];
+  const pages = shared.pages.filter(isKnown);
   return {
     most: old ? Math.max(shared.most, oldPaths.length) : shared.most,
-    paths: wanted(shared, paths, tools),
+    paths: wanted({ ...shared, pages }, paths, tools),
     next,
   };
 }

@@ -334,13 +334,20 @@ async function answerStill(route: Route): Promise<void> {
     const url = new URL(request.url());
     // Browsers know that every name below localhost is this machine. This request does not come from one.
     const isHere = url.hostname.endsWith('.localhost');
-    const headers = { ...(await request.allHeaders()), host: url.host };
+    const headers = isHere
+      ? { ...(await request.allHeaders()), host: url.host }
+      : request.headers();
+    if (headers['referer'] !== undefined) {
+      // It goes along to where the site leads, and an address can hold a secret.
+      headers['referer'] = new URL('/', headers['referer']).href;
+    }
     if (isHere) {
       url.hostname = 'localhost';
     }
     const response = await route.fetch({
       timeout: loadTime,
-      ...(isHere && { url: url.href, headers }),
+      headers,
+      ...(isHere && { url: url.href }),
     });
     await route.fulfill({ response, body: firstFrame(await response.body()) });
   } catch {
