@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { folder, lookdrift, page, paragraphs, results } from './site.ts';
 
-const looks = ['--widths', '800', '--schemes', 'light'];
+const looks = ['--widths', '560', '--schemes', 'light'];
 const style = `aside { float: left; width: 200px; height: 300px; overflow: auto; background: #eee }
 main { height: 1500px; margin-left: 220px } iframe { width: 300px; height: 200px; border: 0 }
 pre { width: 200px; overflow-x: auto }`;

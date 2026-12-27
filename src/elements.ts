@@ -237,13 +237,14 @@ export function cutLower(
     return undefined;
   }
   const pixels = new Uint32Array(width * height);
+  const [high, low] = [Math.floor(down), Math.ceil(down)];
   for (let row = 0; row < height; row++) {
+    const from = (y + whole + row) * picture.width + x;
+    const above = (y + row + high) * after.width + x;
+    const below = (y + row + low) * after.width + x;
     for (let column = 0; column < width; column++) {
-      const value = picture.pixels[(y + whole + row) * picture.width + x + column] ?? 0;
-      const isOut = [Math.floor(down), Math.ceil(down)].some(
-        (step) => after.pixels[(y + row + step) * after.width + x + column] === 0,
-      );
-      pixels[row * width + column] = isOut ? 0 : value;
+      const isOut = after.pixels[above + column] === 0 || after.pixels[below + column] === 0;
+      pixels[row * width + column] = isOut ? 0 : (picture.pixels[from + column] ?? 0);
     }
   }
   return { width, height, pixels };
@@ -321,6 +322,22 @@ function provenFilter(
       const now = cutLower(picture, area, whole, after, down);
       return now !== undefined && isDrawnAlike(before, area, now);
     });
+  };
+}
+
+/**
+ * Tells how much more room there is between what is above and what is below a change, with what is
+ * above it. Undefined when nothing that is known is below it.
+ */
+export function roomBetween(before: View, after: View): (change: Change) => number | undefined {
+  const pairs = pairElements(before.elements, after.elements);
+  const known = after.elements.filter((box) => pairs.has(box));
+  return (change) => {
+    const edges = neighbours(known, change.after);
+    const [above, below] = [1, 0].map((end) => edges.find((edge) => edge.end === end));
+    const start = above && movedBy({ box: above.box, end: 0 }, pairs);
+    const next = below && movedBy(below, pairs);
+    return next && next.down - (start?.down ?? 0);
   };
 }
 

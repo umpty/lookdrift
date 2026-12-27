@@ -12,12 +12,15 @@ const nobody = 'page';
 
 const rectOf = ([x, y, width, height]: Box): Rect => ({ x, y, width, height });
 
+/** What is drawn of an element can reach a bit over its edges. */
+const over = 2;
+
 function holds([x, y, width, height]: Box, rect: Rect): boolean {
   return (
-    x < rect.x + 1 &&
-    y < rect.y + 1 &&
-    x + width > rect.x + rect.width - 1 &&
-    y + height > rect.y + rect.height - 1
+    x < rect.x + over &&
+    y < rect.y + over &&
+    x + width > rect.x + rect.width - over &&
+    y + height > rect.y + rect.height - over
   );
 }
 

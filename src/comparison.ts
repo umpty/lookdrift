@@ -1,5 +1,13 @@
 import { type Change, compare, isBlank, isRoomOnly, roomAround, without } from './compare.ts';
-import { helpFrom, isOneRow, nudgesTo, type Proof, pairElements, type View } from './elements.ts';
+import {
+  helpFrom,
+  isOneRow,
+  nudgesTo,
+  type Proof,
+  pairElements,
+  roomBetween,
+  type View,
+} from './elements.ts';
 import { withHidden } from './hidden.ts';
 import type { Box } from './inpage.ts';
 import { type Named, nameAreas, nameChange } from './naming.ts';
@@ -202,11 +210,17 @@ function isBeside({ before, after }: Change, old: Takes, now: Takes): boolean {
 }
 
 /** Whether empty room is no more than what both sides had at some time by themselves. */
-function isOwnRoom(change: Change, old: Takes, now: Takes): boolean {
+function isOwnRoom(
+  change: Change,
+  old: Takes,
+  now: Takes,
+  between: (change: Change) => number | undefined,
+): boolean {
   if (!isRoomOnly(change, old.steady(), now.steady())) {
     return false;
   }
-  const grown = change.after.height - change.before.height;
+  // Rows can be told anywhere in what is not compared, so the places of the elements know better.
+  const grown = between(change) ?? change.after.height - change.before.height;
   const [least, most] = old.range(change.before);
   const [low, high] = now.range(change.after);
   return (
@@ -267,6 +281,7 @@ export async function comparePage(
   }
   const [old, now] = [new Takes(before, one), new Takes(after, other)];
   const [a, b] = [old.picture, now.picture];
+  const between = roomBetween(old.view, now.view);
   let rounds = Math.max(before.patience, after.patience);
   let changes: Change[] = [];
   let unsteady = 0;
@@ -285,14 +300,17 @@ export async function comparePage(
     const help = { ...helpFrom(...views, now.proofs), hasHiddenCause };
     const found = isAlike ? [] : compare(steadyBefore, steadyAfter, help);
     const told = withoutRows(found, ...views, now.proofs).filter(
-      (change) => !isOwnRoom(change, old, now),
+      (change) => !isOwnRoom(change, old, now, between),
     );
     const restless = [
       ...old.areas.map((rect) => ({ before: rect })),
       ...now.areas.map((rect) => ({ after: rect })),
     ];
-    changes = isAlike ? [] : withHidden(...views, now.proofs, told, restless);
-    if (changes.length === 0 || (!hasHiddenCause && round >= believed && round >= rounds - 1)) {
+    const isBelieved = !hasHiddenCause && round >= believed && round >= rounds - 1;
+    // What is hidden matters when nothing else is told, and at the end.
+    const isDue = !isAlike && (told.length === 0 || isBelieved || round === rounds);
+    changes = isDue ? withHidden(...views, now.proofs, told, restless) : told;
+    if (changes.length === 0 || isBelieved) {
       break;
     }
     if (rounds > 1 && changes.some((change) => isBeside(change, old, now))) {
