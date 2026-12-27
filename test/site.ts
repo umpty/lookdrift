@@ -87,3 +87,18 @@ export function results(out: string): Record<string, unknown>[] {
       return typeof value === 'object' && value !== null ? { ...value } : {};
     });
 }
+
+/** The first letters of a font that Firefox draws on Windows are smoothed in another way. */
+export async function warmUp(address: string): Promise<void> {
+  await lookdrift([
+    'compare',
+    '--browsers',
+    'firefox',
+    '--widths',
+    '390',
+    '--schemes',
+    'light',
+    address,
+    address,
+  ]);
+}

@@ -1,7 +1,7 @@
 import { align } from './align.ts';
 import {
   type Change,
-  differences,
+  clear,
   type End,
   type Help,
   type Hint,
@@ -9,6 +9,7 @@ import {
   isDrawnAlike,
   roomAround,
   rowsAtEnd,
+  step,
   without,
 } from './compare.ts';
 import type { Box } from './inpage.ts';
@@ -259,6 +260,44 @@ export function cutLower(
   return { width, height, pixels };
 }
 
+/** Whether an area is drawn alike in a part of a picture as `cutLower` gives it. */
+function isDrawnLower(
+  before: Picture,
+  area: Rect,
+  picture: Picture,
+  whole: number,
+  after: Picture,
+  down: number,
+): boolean {
+  const { x, y, width, height } = area;
+  if (x < 0 || y + whole < 0 || x + width > picture.width || y + whole + height > picture.height) {
+    return false;
+  }
+  const [high, low] = [Math.floor(down), Math.ceil(down)];
+  let isFaint = false;
+  for (let row = y; row < y + height; row++) {
+    const own = row * before.width + x;
+    const from = (row + whole) * picture.width + x;
+    for (let column = 0; column < width; column++) {
+      const [one = 0, other = 0] = [before.pixels[own + column], picture.pixels[from + column]];
+      if (one === other) {
+        continue;
+      }
+      const size = step(one, other);
+      const isOut =
+        size === 0 ||
+        after.pixels[(row + high) * after.width + x + column] === 0 ||
+        after.pixels[(row + low) * after.width + x + column] === 0;
+      if (!isOut && size >= clear) {
+        return false;
+      }
+      isFaint ||= !isOut;
+    }
+  }
+  const now = isFaint ? cutLower(picture, area, whole, after, down) : undefined;
+  return now === undefined || isDrawnAlike(before, area, now);
+}
+
 /**
  * When all of a page that was moved back is drawn exactly as before, then all that moved as far only
  * moved. What did not go along would be in that picture, and what came itself begins where nothing
@@ -278,8 +317,7 @@ export function onlyMoved(
       let answer: boolean | undefined;
       const isWhole = () => {
         const all = { x: 0, y: 0, width: picture.width, height: page };
-        const known = answer === undefined ? cutLower(now, all, 0, after.picture, -by) : undefined;
-        answer ??= known !== undefined && differences(picture, known, page).length === 0;
+        answer ??= isDrawnLower(picture, all, now, 0, after.picture, -by);
         return answer;
       };
       return { down: -by, isWhole };
@@ -388,8 +426,7 @@ function provenFilter(
       if (!undone.every((one) => Math.abs(one - whole) < nearly)) {
         return false;
       }
-      const now = cutLower(picture, area, whole, after, down);
-      return now !== undefined && isDrawnAlike(before, area, now);
+      return isDrawnLower(before, area, picture, whole, after, down);
     });
   };
 }

@@ -51,7 +51,8 @@ const joinGap = 12;
 const widestGap = 200;
 const fewChanges = 12;
 const mixedGap = 90;
-const clear = 3;
+/** From where on one pixel counts. */
+export const clear = 3;
 const faintCells = (cell * cell) / 2;
 const narrowestGutter = 8;
 const flimsy = 2;
@@ -72,7 +73,7 @@ function pixel({ picture, rect }: Part, x: number, y: number): number {
 }
 
 /** The largest step in one of the three colours, or 0 when one of the pixels is not compared. */
-function step(one: number, other: number): number {
+export function step(one: number, other: number): number {
   if (one === other || one === ignored || other === ignored) {
     return 0;
   }
