@@ -288,9 +288,18 @@ export function isRoomOnly({ before, after }: Change, one: Picture, other: Pictu
   }
   if (from.length === 0 || to.length === 0) {
     // Where the other side is not compared, neither is what is right at the edge of that on this one.
-    const [picture, rect, left] = to.length === 0 ? [one, before, after] : [other, after, before];
+    const isAfter = to.length === 0;
+    const [picture, rect] = isAfter ? [one, before] : [other, after];
+    const [missing, left] = isAfter ? [other, after] : [one, before];
+    const isBeside = [left.y - 1, left.y + left.height].some(
+      (y) =>
+        y >= 0 &&
+        y < missing.height &&
+        isIgnored({ picture: missing, rect: { ...left, y, height: 1 } }),
+    );
     const inner = { ...rect, y: rect.y + margin, height: Math.max(0, rect.height - 2 * margin) };
-    const isRoom = left.height > 0 && (runsOf({ picture, rect: inner })?.length ?? 2) <= 1;
+    const isRoom =
+      (left.height > 0 || isBeside) && (runsOf({ picture, rect: inner })?.length ?? 2) <= 1;
     return from.length + to.length <= 1 || isRoom;
   }
   const isSame = from.length === to.length;

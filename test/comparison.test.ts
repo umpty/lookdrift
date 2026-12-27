@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { comparePage } from '../src/comparison.ts';
 import type { Box } from '../src/inpage.ts';
+import type { Named } from '../src/naming.ts';
 import { encodePng } from '../src/png.ts';
 import type { Side, Visit } from '../src/side.ts';
 import { black, Canvas } from './drawing.ts';
@@ -12,11 +13,13 @@ const yellow = 0xff00ddff;
 interface Page {
   readonly picture: Canvas;
   readonly elements?: Box[];
+  /** What changed by itself while the page was taken. */
+  readonly unsteady?: Named[];
 }
 
-function visitOf({ picture, elements = [] }: Page): Visit {
+function visitOf({ picture, elements = [], unsteady = [] }: Page): Visit {
   const [file, page] = [encodePng(picture, 1), picture.height];
-  const about = { unsteady: [], notes: [], end: 'content' as const, isPartial: false };
+  const about = { unsteady, notes: [], end: 'content' as const, isPartial: false };
   return { kind: 'taken', links: [], taken: { file, elements, page, ...about } };
 }
 
@@ -60,6 +63,23 @@ test('takes room for part of what changes its height, as far as both sides had i
   assert.ok(within.restless.length > 0);
   const beyond = await changes(own(0), own(200));
   assert.ok(beyond.changes.length > 0);
+});
+
+test('leaves out on both sides what changes by itself on one, in things of another height', async () => {
+  const advert = (add: number, colour: number, unsteady: Named[]) =>
+    side((visit) => {
+      const height = add + ([100, 140, 60, 120][visit % 4] ?? 0);
+      const { picture, elements = [] } = block(height);
+      const words = picture
+        .text(20, 34, 60, 5)
+        .fill({ x: 200, y: 34, width: 12, height: 12 }, colour);
+      return { picture: words, elements, unsteady };
+    });
+  const whole = { x: 10, y: 34, width: 100, height: 60, element: 'div' };
+  const old = advert(0, black, [whole]);
+  assert.deepEqual((await changes(old, advert(30, black, []))).changes, []);
+  const other = await changes(advert(0, black, [whole]), advert(30, 0xff2244cc, []));
+  assert.ok(other.changes.length > 0);
 });
 
 test('tells a line that came right below something that changes its height', async () => {

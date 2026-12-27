@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Change, compare, without } from '../src/compare.ts';
-import { helpFrom, nudgesTo, onlyMoved } from '../src/elements.ts';
+import { helpFrom, nudgesTo, onlyMoved, pairElements } from '../src/elements.ts';
 import { withHidden } from '../src/hidden.ts';
 import type { Box } from '../src/inpage.ts';
 import type { Rect } from '../src/rect.ts';
@@ -195,11 +195,11 @@ function belowBanner(undone: Canvas, by = -20): string[] {
   return compare(before.picture, after.picture, help).map(({ after: { y } }) => `${y}`);
 }
 
-test('takes all for moved from where a page that is moved back is as it was', () => {
+test('takes all for moved when a page that is moved back is as it was', () => {
   assert.deepEqual(belowBanner(drawn()), ['0']);
 });
 
-test('tells what differs above the row from where a page that is moved back is as it was', () => {
+test('tells all that differs when a page that is moved back is not as it was', () => {
   assert.ok(
     belowBanner(drawn().fill({ x: 90, y: 60, width: 3, height: 3 }, 0xff2244cc)).length > 1,
   );
@@ -219,48 +219,74 @@ test('takes for moved only what moved as far, inside a page that is drawn as bef
     before: { x: 5, y, width: 50, height },
     after: { x: 5, y: y + down, width: 50, height: height + taller },
   });
-  const isMoved = onlyMoved(before, after, [undone]);
+  const isMoved = onlyMoved(before, after, new Map(), [undone]);
   assert.ok(isMoved(at(50, 10, 20)));
   assert.ok(!isMoved(at(50, 10, 20, 30)));
   assert.ok(!isMoved(at(50, 10, 0)));
   assert.ok(!isMoved(at(130, 10, 20)));
-  assert.ok(!onlyMoved(before, after, [{ ...undone, page: 121 }])(at(50, 10, 20)));
+  assert.ok(!onlyMoved(before, after, new Map(), [{ ...undone, page: 121 }])(at(50, 10, 20)));
   const spot = { x: 80, y: 100, width: 5, height: 5 };
   const spotted = { ...undone, picture: drawn(160).fill(spot, 0xff2244cc) };
-  assert.ok(!onlyMoved(before, after, [spotted])(at(50, 10, 20)));
+  assert.ok(!onlyMoved(before, after, new Map(), [spotted])(at(50, 10, 20)));
   const masked = { ...after, picture: without(after.picture, [{ ...spot, y: 120 }]) };
-  assert.ok(onlyMoved(before, masked, [spotted])(at(50, 10, 20)));
+  assert.ok(onlyMoved(before, masked, new Map(), [spotted])(at(50, 10, 20)));
 });
 
-test('tells room that came right where a page begins to be drawn as before', () => {
+test('takes nothing for moved when only the end of a page is as before', () => {
   const view = { page: 120, end: 'content' as const, elements: [] };
   const before = { ...view, picture: drawn() };
   const after = { ...view, page: 140, picture: new Canvas(100, 140) };
-  // The page is as it was from the end of the first line on, and the room goes on until the second.
   const undone = {
     ...before,
     picture: drawn().fill({ x: 5, y: 12, width: 60, height: 12 }, black),
   };
-  const isMoved = onlyMoved(before, after, [{ ...undone, by: -20, still: [] }]);
+  const isMoved = onlyMoved(before, after, new Map(), [{ ...undone, by: -20, still: [] }]);
   const room = (y: number): Change => ({
     kind: 'space',
     before: { x: 0, y, width: 100, height: 0 },
     after: { x: 0, y: y + 19, width: 100, height: 1 },
   });
-  assert.ok(!isMoved(room(24)));
-  assert.ok(!isMoved(room(38)));
-  assert.ok(isMoved(room(60)));
+  for (const y of [24, 38, 47, 60]) {
+    assert.ok(!isMoved(room(y)), `${y}`);
+  }
 });
 
-test('tells no room by the places of elements when all is drawn as before', () => {
+test('takes nothing for moved where an element moved nearly as far', () => {
   const view = { page: 120, end: 'content' as const };
   const before = { ...view, picture: drawn(), elements: old };
-  const elements = [moved(top, 20.4), moved(middle, 20.4), moved(bottom, 21.4)];
-  const after = { ...view, page: 140, picture: new Canvas(100, 140), elements };
-  const room = (picture: Canvas) =>
-    withHidden(before, after, [{ ...before, picture, by: -20.4, still: [] }], [], []).length;
-  assert.equal(room(drawn()), 0);
-  assert.ok(room(drawn().fill({ x: 0, y: 118, width: 9, height: 2 }, 0xff2244cc)) > 0);
+  const proof = { ...before, by: -21, still: [] };
+  const room: Change = {
+    kind: 'space',
+    before: { x: 0, y: 11, width: 100, height: 0 },
+    after: { x: 0, y: 31, width: 100, height: 1 },
+  };
+  const answer = (elements: Box[]) => {
+    const after = { ...view, page: 141, picture: new Canvas(100, 141), elements };
+    return onlyMoved(before, after, pairElements(old, elements), [proof])(room);
+  };
+  assert.ok(answer(all(21)));
+  assert.ok(answer([moved(top, 0), moved(middle, 21), moved(bottom, 21)]));
+  assert.ok(!answer([moved(top, 20), moved(middle, 21), moved(bottom, 21)]));
+});
+
+test('tells one of two changes that a single difference is told as', () => {
+  const view = { page: 120, end: 'content' as const };
+  const before = { ...view, picture: drawn(), elements: old };
+  const after = { ...view, page: 130, picture: new Canvas(100, 130), elements: all(5.4) };
+  const words: Change = { ...same, after: { ...same.after, height: 6 } };
+  const settled = (...spots: Rect[]) => {
+    const picture = drawn();
+    for (const spot of spots) {
+      picture.fill(spot, 0xff2244cc);
+    }
+    const help = helpFrom(before, after, [{ ...before, picture, by: -5.4, still: [] }]);
+    return help.settle?.([words, row]);
+  };
+  const [inWords, inRow] = [47, 66].map((y) => ({ x: 20, y, width: 3, height: 3 }));
+  assert.ok(inWords && inRow);
+  assert.deepEqual(settled(inWords), [words]);
+  assert.deepEqual(settled(inRow), [row]);
+  assert.deepEqual(settled(inWords, inRow), [words, row]);
 });
 
 test('tells no row that came as a part of what is drawn in another way', () => {

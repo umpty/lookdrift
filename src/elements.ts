@@ -29,6 +29,8 @@ const mostNudges = 6;
 const farthest = 400;
 /** By how many rows rounding can make a change higher, where something is cut off. */
 const mostGrown = 4;
+/** How many changes are held against the others one by one, which takes time for each. */
+const mostDoubtful = 12;
 /** How far a row can be from where it would be without rounding, when two things were rounded. */
 const uneven = 2;
 
@@ -258,36 +260,46 @@ export function cutLower(
 }
 
 /**
- * When a page that was moved back is drawn exactly as before from some row to its end, then all that
- * moved as far and differs below that row only moved. What did not go along would be in that picture,
- * and what came itself begins where nothing moved yet. Room that came can be told anywhere in what is
- * empty there, so all of that has to be below the row.
+ * When all of a page that was moved back is drawn exactly as before, then all that moved as far only
+ * moved. What did not go along would be in that picture, and what came itself begins where nothing
+ * moved yet. When only a part of it is as before nothing follows from that: room of a pixel that came
+ * above that part can also be told as a change in it. Such room right below what came looks like a
+ * part of that, but then an element moved nearly as far and not as far.
  */
-export function onlyMoved({ picture, page }: View, after: View, proofs: readonly Proof[]) {
+export function onlyMoved(
+  { picture, page }: View,
+  after: View,
+  pairs: ReadonlyMap<Box, Box>,
+  proofs: readonly Proof[],
+) {
   const places = proofs
     .filter((proof) => proof.page === page && Math.abs(proof.by) > uneven)
     .map(({ picture: now, by }) => {
-      let from: number | undefined;
-      const start = () => {
-        if (from === undefined) {
-          const all = { x: 0, y: 0, width: picture.width, height: page };
-          const known = cutLower(now, all, 0, after.picture, -by);
-          const others = known ? differences(picture, known, page) : [all];
-          from = Math.max(0, ...others.map(({ y, height }) => y + height));
-        }
-        return from;
+      let answer: boolean | undefined;
+      const isWhole = () => {
+        const all = { x: 0, y: 0, width: picture.width, height: page };
+        const known = answer === undefined ? cutLower(now, all, 0, after.picture, -by) : undefined;
+        answer ??= known !== undefined && differences(picture, known, page).length === 0;
+        return answer;
       };
-      return { down: -by, start };
+      return { down: -by, isWhole };
     });
-  return ({ before, after: { y, height } }: Change): boolean => {
-    const top = y - before.y;
-    const bottom = top + height - before.height;
+  const moved = [...pairs].map(([now, old]) => ({ rect: rectOf(now), by: now[1] - old[1] }));
+  return ({ before, after: place }: Change): boolean => {
+    const top = place.y - before.y;
+    const bottom = top + place.height - before.height;
+    const isUneven = (down: number) =>
+      moved.some(({ rect, by }) => {
+        const off = Math.abs(by - down);
+        return off > 0.5 && off <= uneven + 1 && near(rect, place, reach);
+      });
     return places.some(
-      ({ down, start }) =>
+      ({ down, isWhole }) =>
         Math.abs(top - down) <= uneven &&
         Math.abs(bottom - down) <= uneven &&
         before.y + before.height <= page &&
-        (start() === 0 || roomAround(picture, before).y > start()),
+        isWhole() &&
+        !isUneven(down),
     );
   };
 }
@@ -307,7 +319,7 @@ function provenFilter(
 ): (change: Change) => boolean {
   const { picture: before, elements: boxesBefore, page } = old;
   const { picture: after, elements: boxesAfter, page: pageAfter } = other;
-  const isMoved = onlyMoved(old, other, proofs);
+  const isMoved = onlyMoved(old, other, pairs, proofs);
   const known = boxesAfter.filter((box) => pairs.has(box));
   // What was hidden in a part that scrolls is not next to the end of the page.
   const inPage = known.filter(([, y]) => y < pageAfter);
@@ -400,25 +412,36 @@ export function roomBetween(before: View, after: View): (change: Change) => numb
 
 /**
  * Leaves out what only got a few rows more or less by rounding, but has another change next to it.
- * What is in that change is told already, so the rest has to be drawn as before.
+ * What is in that change is told already, so the rest has to be drawn as before. One difference can
+ * also be told as two such changes. Each of them is then held against those that are left, so that
+ * one stays for all that differs.
  */
 function settled(changes: Change[], before: View, after: View, proofs: readonly Proof[]): Change[] {
   const mayBeNothing = (change: Change) => {
     const grown = Math.abs(change.after.height - change.before.height);
     return grown > 0 && grown <= mostGrown;
   };
-  const others = changes.filter((change) => !mayBeNothing(change));
-  if (proofs.length === 0 || others.length === 0 || others.length === changes.length) {
+  if (proofs.length === 0 || changes.length < 2 || !changes.some(mayBeNothing)) {
     return changes;
   }
-  const rest = (view: View, side: 'before' | 'after'): View => {
-    const places = others.map((change) => change[side]);
-    return { ...view, picture: without(view.picture, places) };
-  };
-  const [one, other] = [rest(before, 'before'), rest(after, 'after')];
   const pairs = pairElements(before.elements, after.elements);
-  const isNothing = provenFilter(one, other, pairs, proofs);
-  return changes.filter((change) => !mayBeNothing(change) || !isNothing(change));
+  const besides = (others: readonly Change[]) => {
+    const rest = (view: View, side: 'before' | 'after'): View => {
+      const places = others.map((change) => change[side]);
+      return { ...view, picture: without(view.picture, places) };
+    };
+    return provenFilter(rest(before, 'before'), rest(after, 'after'), pairs, proofs);
+  };
+  const isNothing = besides(changes.filter((change) => !mayBeNothing(change)));
+  let left = changes.filter((change) => !mayBeNothing(change) || !isNothing(change));
+  const doubtful = left.filter(mayBeNothing);
+  for (const change of doubtful.length <= mostDoubtful ? doubtful : []) {
+    const others = left.filter((one) => one !== change);
+    if (others.length > 0 && besides(others)(change)) {
+      left = others;
+    }
+  }
+  return left;
 }
 
 /** What the elements of two pages, and pictures in which shifts are undone, tell a comparison. */

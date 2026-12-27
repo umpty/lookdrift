@@ -208,6 +208,13 @@ function isBeside({ before, after }: Change, old: Takes, now: Takes): boolean {
   );
 }
 
+/** The areas at a change, moved to where they would be on the other side. */
+function beside(areas: readonly Rect[], place: Rect, down: number): Rect[] {
+  return areas
+    .filter((rect) => near(rect, place, 0))
+    .map((rect) => ({ ...rect, y: rect.y + down }));
+}
+
 /** Whether empty room is no more than what both sides had at some time by themselves. */
 function isOwnRoom(
   change: Change,
@@ -215,7 +222,17 @@ function isOwnRoom(
   now: Takes,
   between: (change: Change) => number | undefined,
 ): boolean {
-  if (!isRoomOnly(change, old.steady(), now.steady())) {
+  const lower = change.after.y - change.before.y;
+  // What is left out on one side is not compared, so the other side says nothing there either.
+  const isRoom =
+    isRoomOnly(change, old.steady(), now.steady()) ||
+    (change.kind === 'changed' &&
+      isRoomOnly(
+        change,
+        without(old.steady(), beside(now.areas, change.after, -lower)),
+        without(now.steady(), beside(old.areas, change.before, lower)),
+      ));
+  if (!isRoom) {
     return false;
   }
   // Rows can be told anywhere in what is not compared, so the places of the elements know better.
