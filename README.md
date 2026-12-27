@@ -107,8 +107,8 @@ On 27 December 2026, on Linux workers of GitHub, with the fifty public pages in 
 
 - 49 pages could be compared with themselves, in 575 pairs of pictures. Three of the pairs showed a difference. In 92 a part of the page changed by itself, which was left out and named.
 - The rest was named as not compared: the site refused so many visits, sent the visitor elsewhere, or changed for more than half.
-- Small changes were made to the same pages in one of the browsers: one grey pixel, a text colour 8 steps away, a hidden icon, words that wrap, one pixel of room. 212 of 219 were found. Of the other seven, two were made to words that the page keeps hidden, and five on pages with a part that changes by itself, which was named. When a banner of an uneven height moved the page at the same time, 219 of 219 were found.
-- With only that banner, 27 of 47 pages showed the banner alone. On the other 20 more was told than the banner, such as a background that stays with the window, a map that got less room, or rows of a pixel.
+- Small changes were made to the same pages in one of the browsers: one grey pixel, a text colour 8 steps away, a hidden icon, words that wrap, one pixel of room. 212 of 219 were found. Of the other seven, two were made to words that the page keeps hidden, and five on pages with a part that changes by itself, which was named.
+- With only that banner, 27 of 47 pages showed the banner alone. On the other 20 more was told than the banner, such as a background that stays with the window, a map that got less room, or rows of a pixel. The same small changes were made below that banner: on the 27 pages all 126 were found, and on the other 20 that cannot be told apart.
 
 Random pages with one random change each, with text, web components, frames, `::before`, drawings and parts that scroll: of 1395 changes that can be seen 1395 were found. Without a change none of 720 showed a difference below such a banner, and five of 720 below an advertisement that has another height and another text at each visit.
 
