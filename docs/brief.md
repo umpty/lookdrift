@@ -63,10 +63,10 @@ It needs Node on the machine, so it installs with one npm command from the relea
 
 | Budget | Target | Measured by |
 |---|---|---|
-| Start, median of `--version` | under 200 ms. Measured: 54 ms | `bench/speed.ts` |
-| False differences on 50 public pages, each taken twice | none in 98 percent of the pairs of pictures. Measured: 1 in 568 | `bench/noise.ts` |
-| Real small changes on those pages that are found | all on pages that hold still. Measured: all, and 206 of 209 on all pages | `bench/noise.ts` |
-| Comparing two pictures of 1440 by 10,000 pixels that differ | under 2 s. Measured: 0.9 s | `bench/speed.ts` |
+| Start, median of `--version` | under 200 ms. Measured: 75 ms | `bench/speed.ts` |
+| False differences on 50 public pages, each taken twice | none in 98 percent of the pairs of pictures. Measured: three in 575 | `bench/noise.ts` |
+| Real small changes on those pages that are found | all on pages that hold still. Measured: all, and 431 of 438 on all pages | `bench/noise.ts` |
+| Comparing two pictures of 1440 by 10,000 pixels that differ | under 2 s. Measured: 1.1 s, and 1.6 s when it also moved | `bench/speed.ts` |
 
 ## Entry points
 
