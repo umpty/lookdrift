@@ -88,17 +88,7 @@ export function results(out: string): Record<string, unknown>[] {
     });
 }
 
-/** The first letters of a font that Firefox draws on Windows are smoothed in another way. */
+/** On Windows the first letters that a browser draws of a font are smoothed in another way. */
 export async function warmUp(address: string): Promise<void> {
-  await lookdrift([
-    'compare',
-    '--browsers',
-    'firefox',
-    '--widths',
-    '390',
-    '--schemes',
-    'light',
-    address,
-    address,
-  ]);
+  await lookdrift(['compare', '--widths', '390', '--schemes', 'light', address, address]);
 }

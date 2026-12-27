@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { isAdvert, isCounter } from '../src/noise.ts';
-import { alias, folder, lookdrift, page, paragraphs, quick, results, site } from './site.ts';
+import {
+  alias,
+  folder,
+  lookdrift,
+  page,
+  paragraphs,
+  quick,
+  results,
+  site,
+  warmUp,
+} from './site.ts';
 
 const restless = `
 <style>@keyframes turn { to { transform: rotate(1turn) } } i { display: block; width: 40px; height: 40px;
@@ -22,6 +32,7 @@ const draw = () => { const pen = art.getContext('2d'); pen.fillStyle = 'hsl(' + 
 
 test('finds no difference in a restless page, in every browser', async (t) => {
   const directory = await folder(t, { 'index.html': page(restless) });
+  await warmUp(directory);
   const { status, out, err } = await lookdrift(['compare', '--json', directory, directory]);
   const all = results(out);
   assert.equal(all.length, 18);
