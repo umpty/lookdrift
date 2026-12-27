@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { isAdvert, isCounter } from '../src/noise.ts';
-import { folder, lookdrift, page, paragraphs, quick, results, site } from './site.ts';
+import { alias, folder, lookdrift, page, paragraphs, quick, results, site } from './site.ts';
 
 const restless = `
 <style>@keyframes turn { to { transform: rotate(1turn) } } i { display: block; width: 40px; height: 40px;
@@ -24,7 +24,7 @@ test('finds no difference in a restless page, in every browser', async (t) => {
   const directory = await folder(t, { 'index.html': page(restless) });
   const { status, out, err } = await lookdrift(['compare', '--json', directory, directory]);
   const all = results(out);
-  assert.equal(all.length, 9);
+  assert.equal(all.length, 18);
   for (const result of all) {
     assert.deepEqual([result['changes'], result['unsteady']], [[], 0], out + err);
     assert.deepEqual(result['notes'], ['film not played']);
@@ -109,7 +109,10 @@ test('takes out what changes at every visit, and says so', async (t) => {
   const [one, other] = [await start(''), await start('')];
   const same = await lookdrift(['compare', ...quick, one, other]);
   assert.equal(same.status, 0, same.out);
-  assert.match(same.err, /^note: a part changes by itself and was not compared: \/$/m);
+  assert.match(
+    same.err,
+    /^note: div changes by itself and was not compared, .*: \/ \(chromium \/ 800 \/ light\)$/m,
+  );
   const changed = await lookdrift(['compare', ...quick, one, await start('<b>More</b>')]);
   assert.equal(changed.status, 1);
   assert.match(changed.out, /1 difference on/);
@@ -122,7 +125,7 @@ test('does not call a page equal that never holds still', async (t) => {
     const colour = `hsl(${++visits * 47} 90% 50%)`;
     response.end(page(`<div style="height: 800px; background: ${colour}"></div>`));
   });
-  const { status, err } = await lookdrift(['compare', ...quick, address, address]);
+  const { status, err } = await lookdrift(['compare', ...quick, address, alias(address)]);
   assert.equal(status, 3);
   assert.match(err, /not compared, most of it changes by itself: \//);
 });
@@ -131,8 +134,9 @@ test('says that there is nothing to see', async (t) => {
   const directory = await folder(t, {
     'index.html': '<!doctype html><script src="/a.js"></script>',
   });
-  const { err } = await lookdrift(['compare', ...quick, directory, directory]);
-  assert.match(err, /^note: there is nothing to see: \/$/m);
+  const { status, err } = await lookdrift(['compare', ...quick, directory, directory]);
+  assert.equal(status, 3);
+  assert.match(err, /^note: not compared, there is nothing to see: \/$/m);
   assert.match(err, /^note: not loaded: \/a\.js: \/$/m);
 });
 
@@ -147,7 +151,7 @@ test('says when nothing could be compared', async (t) => {
     response.statusCode = 503;
     response.end();
   });
-  const { status, out, err } = await lookdrift(['compare', ...quick, broken, broken]);
+  const { status, out, err } = await lookdrift(['compare', ...quick, broken, alias(broken)]);
   assert.equal(status, 3);
   assert.match(out, /Nothing was compared/);
   assert.match(err, /not compared, the site answers with status 503: \//);
@@ -165,11 +169,11 @@ test('follows links on the site only, keeps to robots.txt and says what it left 
     const links = ['/a', '/closed', '/a?sort=up', '/logout', 'https://example.com/', '/file.pdf'];
     response.end(page(links.map((link) => `<a href="${link}">${link}</a>`).join(' ')));
   });
-  const open = await lookdrift(['compare', ...quick, address, address]);
+  const open = await lookdrift(['compare', ...quick, address, alias(address)]);
   assert.equal(open.status, 0);
   assert.match(open.out, /3 pages/);
   assert.ok(!asked.includes('/logout') && !asked.includes('/file.pdf'));
-  assert.match(open.err, /the address has a query: \/a\?sort=up/);
+  assert.match(open.err, /the address has a query: \/a\?sort=\.\.\.\n/);
   assert.match(open.err, /the link may do something: \/logout/);
   const named = address.replace('127.0.0.1', 'lookdrift.localhost');
   const local = await lookdrift(['compare', ...quick, '--page', '/a', named, address]);
@@ -189,7 +193,16 @@ test('uses a sitemap and stops at the limit, and says so', async (t) => {
     response.setHeader('content-type', 'text/html');
     response.end(page('<a href="/hidden">hidden</a>'));
   });
-  const args = ['compare', ...quick, '--exclude', '/b*', '--max-pages', '2', address, address];
+  const args = [
+    'compare',
+    ...quick,
+    '--exclude',
+    '/b*',
+    '--max-pages',
+    '2',
+    address,
+    alias(address),
+  ];
   const { status, out, err } = await lookdrift(args);
   assert.equal(status, 0);
   assert.match(out, /2 pages, 2 pictures/);
@@ -205,7 +218,14 @@ test('is not a visit: loads no film and lets nothing count it', async (t) => {
     const count = '<script>navigator.sendBeacon("/count", "1")</script>';
     response.end(page(`Text<video src="/film.mp4" autoplay muted></video>${count}`));
   });
-  const { status, err } = await lookdrift(['compare', ...quick, '--page', '/', address, address]);
+  const { status, err } = await lookdrift([
+    'compare',
+    ...quick,
+    '--page',
+    '/',
+    address,
+    alias(address),
+  ]);
   assert.deepEqual([status, err], [0, 'note: film not played: /\n']);
   assert.ok(asked.includes('/'));
   assert.ok(!asked.includes('/film.mp4') && !asked.includes('/count'), asked.join());
@@ -265,26 +285,6 @@ test('shows the whole of a page that scrolls inside itself', async (t) => {
   const after = await folder(t, { 'index.html': body('Two') });
   const { status, out } = await lookdrift(['compare', ...quick, before, after]);
   assert.equal(status, 1, out);
-});
-
-test('goes along with a site that has moved to its other name, and not to another site', async (t) => {
-  const end = await site(t, (_, response) => {
-    response.setHeader('content-type', 'text/html');
-    response.end(page('Here'));
-  });
-  const to = (address: string) =>
-    site(t, ({ url = '' }, response) => {
-      response.writeHead(302, { location: new URL(url, address).href }).end();
-    });
-  const [old, other] = [await to(end), await to(end.replace('127.0.0.1', 'localhost'))];
-  const moved = await lookdrift(['compare', ...quick, old, end]);
-  assert.equal(moved.status, 0, moved.err);
-  const away = await lookdrift(['compare', ...quick, other, end]);
-  assert.equal(away.status, 3);
-  assert.match(
-    away.err,
-    /^lookdrift: http:.* leads to another site\. Give the address of that one$/m,
-  );
 });
 
 test('refuses what it cannot compare', async (t) => {

@@ -7,18 +7,21 @@ import { everything } from '../src/robots.ts';
 import { visitTwice } from '../src/session.ts';
 import { type BrowserName, browserNames, looks, type Settings } from '../src/settings.ts';
 import { LiveSide } from '../src/side.ts';
+import { Veil } from '../src/veil.ts';
 import { type Mutation, mutate, mutations } from './mutate.ts';
 
 /** Starts browsers that change every page a little before its picture is taken. */
 class ChangingBrowsers extends Browsers {
   readonly #kind: Mutation;
+  readonly #banner: number;
   readonly #inner: Browsers;
   changed = 0;
 
-  constructor(inner: Browsers, kind: Mutation) {
+  constructor(inner: Browsers, kind: Mutation, banner: number) {
     super();
     this.#inner = inner;
     this.#kind = kind;
+    this.#banner = banner;
   }
 
   override async get(name: BrowserName): Promise<Browser> {
@@ -37,7 +40,7 @@ class ChangingBrowsers extends Browsers {
       const pauseAt = clock.pauseAt.bind(clock);
       clock.pauseAt = async (time) => {
         await pauseAt(time);
-        await addInitScript(mutate, this.#kind);
+        await addInitScript(mutate, { kind: this.#kind, banner: this.#banner });
       };
       return context;
     };
@@ -66,10 +69,18 @@ const settings: Settings = {
 
 async function record(entry: Record<string, unknown>, outcome: Outcome): Promise<void> {
   const found = outcome.kind === 'compared' ? outcome.changes : [];
-  const area = found.reduce((sum, { after }) => sum + after.width * after.height, 0);
+  const beside = found.filter(({ element }) => !element.includes('lookdrift-banner'));
+  const area = beside.reduce((sum, { after }) => sum + after.width * after.height, 0);
   const summary =
     outcome.kind === 'compared'
-      ? { changes: found.length, area, unsteady: outcome.unsteady, notes: outcome.notes, found }
+      ? {
+          changes: found.length,
+          beside: beside.length,
+          area,
+          unsteady: outcome.unsteady,
+          notes: outcome.notes,
+          found,
+        }
       : outcome;
   const line = JSON.stringify({ ...entry, ...summary, kind: outcome.kind });
   await appendFile(out, `${line}\n`);
@@ -82,7 +93,8 @@ for (const [number, address] of addresses.entries()) {
   const url = new URL(given.pathname + given.search, (await settle(given)) ?? given);
   const site = new URL('/', url);
   const path = url.pathname + url.search;
-  const place = { settings, site, robots: everything, credentials: undefined, isFolder: false };
+  const kindOf = { credentials: undefined, isFolder: false, hasOtherNames: false };
+  const place = { settings, site, robots: everything, veil: new Veil(), ...kindOf };
   const side = () => new LiveSide({ ...place, browsers });
   const [before, after] = [side(), side()];
   for (const look of looks(settings)) {
@@ -100,12 +112,18 @@ for (const [number, address] of addresses.entries()) {
       look.browser === settings.browsers[turn % settings.browsers.length] &&
       look.width === settings.widths[Math.floor(turn / 3) % settings.widths.length];
     if (chosenLook && outcome.kind === 'compared') {
-      for (const kind of mutations) {
-        const changing = new ChangingBrowsers(browsers, kind);
+      // The same changes again below a banner that moves everything by part of a pixel.
+      const height = 30 + ((number * 37) % 120) + ((number * 13) % 16) / 16;
+      const all = [0, height].flatMap((banner) => mutations.map((kind) => ({ kind, banner })));
+      for (const { kind, banner } of all.filter((one) => one.kind !== 'none' || one.banner > 0)) {
+        const changing = new ChangingBrowsers(browsers, kind, banner);
         const other = new LiveSide({ ...place, browsers: changing });
         const pair = [visits[0], await other.visit(path, look)] as const;
         const result = await comparePage(before, other, path, look, pair);
-        await record({ address, ...look, test: kind, changed: changing.changed > 0 }, result);
+        await record(
+          { address, ...look, test: kind, banner, changed: changing.changed > 0 },
+          result,
+        );
       }
     }
   }

@@ -44,6 +44,11 @@ export async function site(test: TestContext, listener: RequestListener): Promis
   return `http://127.0.0.1:${bound && typeof bound === 'object' ? bound.port : 0}/`;
 }
 
+/** The same site under another name, because a site is not compared with itself. */
+export function alias(address: string): string {
+  return address.replace('127.0.0.1', 'localhost');
+}
+
 export interface Ran {
   readonly status: number;
   readonly out: string;

@@ -1,11 +1,12 @@
-import { type Change, compare, without } from './compare.ts';
-import { helpFrom } from './elements.ts';
+import { type Change, compare, isBlank, isRoomOnly, roomAround, without } from './compare.ts';
+import { helpFrom, isOneRow, nudgesTo, pairElements, type View } from './elements.ts';
 import type { Box } from './inpage.ts';
-import { decodePng, type Picture } from './png.ts';
-import { area, around, near, type Rect } from './rect.ts';
-
+import { type Named, nameAreas, nameChange } from './naming.ts';
+import { decodePng, isEmpty, type Picture } from './png.ts';
+import { around, near, type Rect } from './rect.ts';
 import type { Look } from './settings.ts';
-import { rectsOf, type Side, type Taken, type Visit } from './side.ts';
+import { drift, proofsOf, type Side, type Taken, type Visit } from './side.ts';
+import type { Nudge } from './take.ts';
 
 export interface NamedChange extends Change {
   /** The element that changed, such as `header a.login`. */
@@ -23,45 +24,24 @@ export type Outcome =
       readonly changes: readonly NamedChange[];
       /** How much of the picture changes by itself and was not compared, from 0 to 1. */
       readonly unsteady: number;
+      /** Where that is. */
+      readonly restless: readonly Named[];
       readonly notes: readonly string[];
+      /** The path of the other page that both sides showed. */
+      readonly leads?: string;
       readonly pictures?: Pair;
     }
   | { readonly kind: 'added' | 'removed' | 'missing' }
   | { readonly kind: 'answers'; readonly before: string; readonly after: string }
-  | { readonly kind: 'failed'; readonly reason: string };
+  | { readonly kind: 'failed'; readonly reason: string; readonly notes?: readonly string[] };
 
 /** After how many more looks a page that stays the same is believed to do so. */
 const believed = 1;
+/** How many more looks a change gets that is right beside something that changes by itself. */
+const doubted = 3;
 const besideGap = 4;
 const smallElement = 100_000;
 const mostUnsteady = 0.5;
-const landmarks = /^(header|nav|main|footer|aside|dialog|form)\b/;
-
-function holds([x, y, width, height]: Box, rect: Rect): boolean {
-  return (
-    x < rect.x + 1 &&
-    y < rect.y + 1 &&
-    x + width > rect.x + rect.width - 1 &&
-    y + height > rect.y + rect.height - 1
-  );
-}
-
-/** The smallest element around an area, and its name after the part of the page it is in. */
-export function findElement(
-  elements: readonly Box[],
-  rect: Rect,
-): { readonly name: string; readonly box?: Box } {
-  const around = elements.filter((box) => holds(box, rect));
-  const box = around.reduce<Box | undefined>(
-    (best, one) => (best && best[2] * best[3] < one[2] * one[3] ? best : one),
-    undefined,
-  );
-  if (!box) {
-    return { name: 'page' };
-  }
-  const landmark = around.find((one) => landmarks.test(one[4]) && one !== box);
-  return { name: landmark ? `${landmark[4]} ${box[4]}` : box[4], box };
-}
 
 /** The part of a picture that is not compared, from 0 to 1. */
 function share({ pixels }: Picture): number {
@@ -73,29 +53,39 @@ function share({ pixels }: Picture): number {
 }
 
 /** Gives each change the name of its element. What changed in one small element is one change. */
-function named(changes: readonly Change[], before: Taken, after: Taken): NamedChange[] {
+function named(
+  changes: readonly Change[],
+  before: Taken,
+  after: Taken,
+  { before: one, after: other }: Pair,
+): NamedChange[] {
   const found: NamedChange[] = [];
   const small = new Map<Box, number>();
+  const pairs = pairElements(before.elements, after.elements);
+  const paired = new Set([...pairs.keys(), ...pairs.values()]);
   for (const change of changes) {
-    const removed = change.kind === 'removed';
-    const { name, box } = removed
-      ? findElement(before.elements, change.before)
-      : findElement(after.elements, change.after);
+    const { kind, name, box } = nameChange(
+      change,
+      before.elements,
+      after.elements,
+      (element) => paired.has(element),
+      { before: isBlank(one, change.before), after: isBlank(other, change.after) },
+    );
     const at = box && small.get(box);
     const known = at === undefined ? undefined : found[at];
     if (at !== undefined && known) {
       found[at] = {
-        kind: known.kind === change.kind ? change.kind : 'changed',
+        kind: known.kind === kind ? kind : 'changed',
         before: around(known.before, change.before),
         after: around(known.after, change.after),
         element: name,
       };
       continue;
     }
-    if (box && change.kind !== 'space' && box[2] * box[3] <= smallElement) {
+    if (box && kind !== 'space' && box[2] * box[3] <= smallElement) {
       small.set(box, found.length);
     }
-    found.push({ ...change, element: name });
+    found.push({ ...change, kind, element: name });
   }
   return found;
 }
@@ -104,31 +94,32 @@ function taken(visit: Visit): Taken | undefined {
   return visit.kind === 'taken' ? visit.taken : undefined;
 }
 
+/** What a side does, for people. */
+function describe(visit: Visit): string {
+  if (visit.kind === 'taken') {
+    const { leads } = visit.taken;
+    return leads === undefined ? 'shows a page' : `leads to ${leads}`;
+  }
+  return visit.kind === 'missing' ? 'is not there' : visit.reason;
+}
+
 function answers(before: Visit, after: Visit): Outcome {
-  const gone = [before, after].map(({ kind }) => kind === 'missing');
-  if (gone[0] && gone[1]) {
+  const [one, other] = [describe(before), describe(after)];
+  const isGone = [before, after].map(({ kind }) => kind === 'missing');
+  const isTaken = [before, after].map(({ kind }) => kind === 'taken');
+  if (isGone[0] && isGone[1]) {
     return { kind: 'missing' };
   }
-  if (gone[0] || gone[1]) {
-    const other = gone[0] ? after : before;
-    if (other.kind === 'taken') {
-      return { kind: gone[0] ? 'added' : 'removed' };
-    }
+  if ((isGone[0] || isGone[1]) && (isTaken[0] || isTaken[1])) {
+    return { kind: isGone[0] ? 'added' : 'removed' };
   }
-  const [one, other] = [before, after].map((visit) => {
-    if (visit.kind === 'taken') {
-      return 'shows a page';
-    }
-    return visit.kind === 'missing' ? 'is not there' : visit.reason;
-  });
-  const both = before.kind !== 'taken' && after.kind !== 'taken';
-  if (both && before.kind === 'elsewhere' && after.kind === 'elsewhere' && one === other) {
+  if (before.kind === 'elsewhere' && after.kind === 'elsewhere' && one === other) {
     return { kind: 'missing' };
   }
-  if (both || before.kind === 'failed') {
-    return { kind: 'failed', reason: one === other ? `${one}` : `before ${one}, after ${other}` };
+  if (before.kind === 'failed' || isTaken[0] === isTaken[1]) {
+    return { kind: 'failed', reason: one === other ? one : `before ${one}, after ${other}` };
   }
-  return { kind: 'answers', before: `${one}`, after: `${other}` };
+  return { kind: 'answers', before: one, after: other };
 }
 
 /** One side of a comparison: its first take, its later ones, and where they differ from the first. */
@@ -137,7 +128,12 @@ class Takes {
   readonly first: Taken;
   readonly picture: Picture;
   readonly pictures: Picture[];
-  readonly areas: Rect[];
+  readonly areas: Named[];
+  /** How much more room there was in later takes, and where. */
+  readonly grown: { readonly at: Named; readonly by: number }[] = [];
+  /** The pictures of the page after it was moved. */
+  readonly proofs: View[] = [];
+  #steady: { readonly areas: number; readonly picture: Picture };
 
   constructor(side: Side, first: Taken) {
     this.#side = side;
@@ -145,33 +141,92 @@ class Takes {
     this.picture = decodePng(first.file);
     this.pictures = [this.picture];
     this.areas = [...first.unsteady];
+    this.#steady = { areas: 0, picture: this.picture };
+  }
+
+  get view(): View {
+    const { elements, page } = this.first;
+    return { picture: this.picture, elements, page };
   }
 
   /** The first picture without what changes by itself. */
   steady(): Picture {
-    return without(this.picture, this.areas);
+    if (this.#steady.areas !== this.areas.length) {
+      this.#steady = { areas: this.areas.length, picture: without(this.picture, this.areas) };
+    }
+    return this.#steady.picture;
   }
 
-  async again(path: string, look: Look, round: number): Promise<void> {
-    const visit =
-      round <= this.#side.patience ? await this.#side.again(path, look, round) : undefined;
-    if (visit?.kind === 'taken') {
-      const picture = decodePng(visit.taken.file);
-      this.areas.push(...rectsOf(this.picture, picture, this.first.elements, visit.taken.elements));
-      this.pictures.push(picture);
+  /** Looks again. With `other` it also undoes what moved against those elements. */
+  async again(path: string, look: Look, round: number, other?: readonly Box[]): Promise<void> {
+    const known = [this.first.elements, ...(other ? [other] : [])];
+    const nudges = known.map((boxes) => nudgesTo(boxes, look.browser));
+    const nudge: Nudge = (boxes) => [...new Set(nudges.flatMap((one) => one(boxes)))];
+    const mayLook = round <= this.#side.patience || (this.#side.patience > 1 && round <= longest);
+    const visit = mayLook ? await this.#side.again(path, look, round, nudge) : undefined;
+    if (visit?.kind !== 'taken') {
+      return;
     }
+    const { file, elements, page } = visit.taken;
+    const picture = decodePng(file);
+    const proofs = proofsOf(visit.taken);
+    for (const { before, after } of drift(this.view, { picture, elements, page }, proofs)) {
+      const [at] = nameAreas(this.first.elements, [before]);
+      if (at) {
+        this.areas.push(at);
+        this.grown.push({ at, by: after.height - before.height });
+      }
+    }
+    this.pictures.push(picture);
+    this.proofs.push(...proofs);
+  }
+
+  /** The least and the most room that a place took in all takes, against the first. */
+  range(place: Rect): readonly [number, number] {
+    const around = roomAround(this.picture, place);
+    const own = this.grown.filter(({ at }) => near(at, around, besideGap)).map(({ by }) => by);
+    return [Math.min(0, ...own), Math.max(0, ...own)];
   }
 }
 
-/** Whether a change is at an area that changes by itself, and no larger than what that explains. */
-function isBeside(change: Change, before: readonly Rect[], after: readonly Rect[]): boolean {
-  const beside = [
-    ...before.filter((rect) => near(rect, change.before, besideGap)),
-    ...after.filter((rect) => near(rect, change.after, besideGap)),
-  ];
-  const explained = beside.reduce((sum, rect) => sum + area(rect), 0);
-  const size = Math.max(area(change.before), area(change.after));
-  return beside.length > 0 && (change.kind === 'space' || size <= explained);
+const longest = 3 + doubted;
+
+function isBeside({ before, after }: Change, old: Takes, now: Takes): boolean {
+  return (
+    old.areas.some((rect) => near(rect, before, besideGap)) ||
+    now.areas.some((rect) => near(rect, after, besideGap))
+  );
+}
+
+/** Whether empty room is no more than what both sides had at some time by themselves. */
+function isOwnRoom(change: Change, old: Takes, now: Takes): boolean {
+  if (!isRoomOnly(change, old.steady(), now.steady())) {
+    return false;
+  }
+  const grown = change.after.height - change.before.height;
+  const [least, most] = old.range(change.before);
+  const [low, high] = now.range(change.after);
+  return (least < most || low < high) && grown + low <= most && grown + high >= least;
+}
+
+/**
+ * Leaves out the rows that only came or went by rounding, but have another change next to them. What
+ * is in that change is told already, so the rest has to be drawn as before.
+ */
+function withoutRows(changes: Change[], old: View, now: View, proofs: readonly View[]): Change[] {
+  const others = changes.filter((change) => !isOneRow(change));
+  if (others.length === 0 || others.length === changes.length) {
+    return changes;
+  }
+  const rest = (view: View, side: 'before' | 'after'): View => ({
+    ...view,
+    picture: without(
+      view.picture,
+      others.map((change) => change[side]),
+    ),
+  });
+  const { isNothing } = helpFrom(rest(old, 'before'), rest(now, 'after'), proofs);
+  return changes.filter((change) => !isOneRow(change) || !isNothing(change));
 }
 
 /**
@@ -190,32 +245,45 @@ export async function comparePage(
   if (!one || !other) {
     return answers(first[0], first[1]);
   }
+  if (one.leads !== other.leads) {
+    const reason = `before ${describe(first[0])}, after ${describe(first[1])}`;
+    return { kind: 'failed', reason };
+  }
   const notes = [...new Set([...one.notes, ...other.notes])];
+  if (isEmpty(one.file) && isEmpty(other.file)) {
+    return { kind: 'failed', reason: 'there is nothing to see', notes };
+  }
+  const leads = one.leads === undefined ? {} : { leads: one.leads };
   if (one.file.equals(other.file)) {
-    return { kind: 'compared', changes: [], unsteady: 0, notes };
+    return { kind: 'compared', changes: [], unsteady: 0, restless: [], notes, ...leads };
   }
   const [old, now] = [new Takes(before, one), new Takes(after, other)];
   const [a, b] = [old.picture, now.picture];
-  const help = helpFrom(a, b, one.elements, other.elements);
-  const rounds = Math.max(before.patience, after.patience);
+  let rounds = Math.max(before.patience, after.patience);
   let changes: Change[] = [];
   let unsteady = 0;
   for (let round = 0; round <= rounds; round++) {
     if (round > 0) {
-      await Promise.all([old.again(path, look, round), now.again(path, look, round)]);
+      await Promise.all([old.again(path, look, round), now.again(path, look, round, one.elements)]);
     }
     const [steadyBefore, steadyAfter] = [old.steady(), now.steady()];
     unsteady = Math.max(share(steadyBefore), share(steadyAfter));
     const hasHiddenCause = old.areas.length + now.areas.length > 0;
-    changes = compare(steadyBefore, steadyAfter, { ...help, hasHiddenCause }).filter(
-      (change) => !isBeside(change, old.areas, now.areas),
-    );
+    const views = [
+      { ...old.view, picture: steadyBefore },
+      { ...now.view, picture: steadyAfter },
+    ] as const;
     const isAlike = old.pictures.some((left) => now.pictures.some((right) => isSame(left, right)));
-    if (isAlike) {
-      changes = [];
-    }
+    const help = { ...helpFrom(...views, now.proofs), hasHiddenCause };
+    const found = isAlike ? [] : compare(steadyBefore, steadyAfter, help);
+    changes = withoutRows(found, ...views, now.proofs).filter(
+      (change) => !isOwnRoom(change, old, now),
+    );
     if (changes.length === 0 || (!hasHiddenCause && round >= believed && round >= rounds - 1)) {
       break;
+    }
+    if (rounds > 1 && changes.some((change) => isBeside(change, old, now))) {
+      rounds = longest;
     }
   }
   if (changes.length === 0 && unsteady > mostUnsteady) {
@@ -223,9 +291,11 @@ export async function comparePage(
   }
   return {
     kind: 'compared',
-    changes: named(changes, one, other),
+    changes: named(changes, one, other, { before: a, after: b }),
     unsteady,
+    restless: [...now.areas, ...old.areas],
     notes,
+    ...leads,
     ...(changes.length > 0 && { pictures: { before: a, after: b } }),
   };
 }

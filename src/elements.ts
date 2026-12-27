@@ -1,20 +1,21 @@
 import { align } from './align.ts';
-import type { Change, Help, Hint } from './compare.ts';
+import { type Change, type Help, type Hint, isDrawnAlike, roomAround } from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Picture } from './png.ts';
 import { near, type Rect } from './rect.ts';
+import type { BrowserName } from './settings.ts';
 
 interface Moved {
-  readonly before: Rect;
-  readonly after: Rect;
   readonly down: number;
   readonly right: number;
 }
 
 const same = 0.05;
-const part = 1 - same;
 const reach = 2;
-const softest = 16;
+const sliver = 0.002;
+const nearly = 0.03;
+const mostNudges = 6;
+const farthest = 400;
 
 function rectOf([x, y, width, height]: Box): Rect {
   return { x, y, width, height };
@@ -61,6 +62,27 @@ function hintsFrom(pairs: ReadonlyMap<Box, Box>): Hint[] {
   }));
 }
 
+/** Tells whether a change is said to be in one place while the elements in it came from another. */
+function misplaced(pairs: ReadonlyMap<Box, Box>): (change: Change) => boolean {
+  const moved = [...pairs].filter(([now, old]) => Math.abs(now[1] - old[1]) >= 1);
+  return ({ kind, before, after }) => {
+    const down = after.y - before.y;
+    return (
+      kind === 'changed' &&
+      moved.some(([[x, y, width, height], [, from]]) => {
+        const overlap = Math.min(y + height, after.y + after.height) - Math.max(y, after.y);
+        return (
+          Math.abs(y - from - down) >= 1 &&
+          x < after.x + after.width &&
+          after.x < x + width &&
+          // It decides what is drawn there, or it is one of the things in there.
+          (overlap >= height - 1 || (overlap * 2 > after.height && height <= after.height * 3))
+        );
+      })
+    );
+  };
+}
+
 /** The elements that decide how an area is drawn: those in it, or else the smallest around it. */
 function deciding(boxes: readonly Box[], area: Rect): Box[] {
   const touching = boxes.filter((box) => near(rectOf(box), area, reach));
@@ -88,126 +110,183 @@ function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Box[]
   return [above, below].filter((box) => box !== undefined);
 }
 
-/**
- * Whether every pixel of an area is one of those around the place it came from, or between them. That
- * is what a shift by part of a pixel can draw, where edges and slanted colours are smoothed again.
- */
-function isBetween(from: Picture, to: Picture, area: Rect, down: number): boolean {
-  const least = Math.floor(down);
-  for (let y = area.y; y < area.y + area.height; y++) {
-    const rows = [least - 1, least, least + 1, least + 2]
-      .map((step) => y - step)
-      .filter((row) => row >= 0 && row < from.height);
-    for (let x = area.x; x < area.x + area.width; x++) {
-      const value = to.pixels[y * to.width + x] ?? 0;
-      const columns = [x - 1, x, x + 1].filter((column) => column >= 0 && column < from.width);
-      const sources = rows.flatMap((row) =>
-        columns.map((column) => from.pixels[row * from.width + column] ?? 0),
-      );
-      if (value !== 0 && !sources.includes(value) && !isWithin(value, sources)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function isWithin(value: number, sources: readonly number[]): boolean {
-  if (sources.length === 0 || sources.includes(0)) {
-    return true;
-  }
-  return [0, 8, 16].every((shift) => {
-    const own = (value >>> shift) & 255;
-    const others = sources.map((source) => (source >>> shift) & 255);
-    return own >= Math.min(...others) - softest && own <= Math.max(...others) + softest;
-  });
-}
-
 function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
   const old = pairs.get(box);
-  if (!old) {
-    return undefined;
-  }
-  const [before, after] = [rectOf(old), rectOf(box)];
-  return { before, after, down: after.y - before.y, right: after.x - before.x };
+  return old && { down: box[1] - old[1], right: box[0] - old[0] };
 }
 
-/** How far all of them moved down, when that is the same for all. Undefined when it is not, or when nothing moved. */
+/** How far all of them moved down, when that is the same for all. */
 function movedAlike(moved: readonly (Moved | undefined)[]): number | undefined {
   const [first] = moved;
   const alike = moved.every(
     (one) => one && first && Math.abs(one.right) < same && Math.abs(one.down - first.down) < same,
   );
-  return alike && first && Math.abs(first.down) >= same ? first.down : undefined;
+  return alike ? first?.down : undefined;
 }
 
-function isSameSize({ before, after }: Moved): boolean {
-  return (
-    Math.abs(before.width - after.width) < same && Math.abs(before.height - after.height) < same
-  );
-}
-
-/** Whether a change went as far as its elements did, but for the part of a pixel that cannot be drawn. */
-function isDrawnAt({ before, after }: Change, down: number | undefined): boolean {
-  const above = after.y - before.y;
-  const below = above + after.height - before.height;
-  return down !== undefined && [above, below].every((shift) => Math.abs(down - shift) < part);
-}
-
-function isOneRow({ before, after }: Change): boolean {
+export function isOneRow({ before, after }: Change): boolean {
   const empty = before.height === 0 || after.height === 0;
   return empty && Math.abs(after.height - before.height) === 1;
 }
 
 /**
- * Tells which changes are only another rounding. When something above grows by part of a pixel, all
- * that follows is drawn a pixel higher or lower here and there, although nothing about it changed.
- * A single row that came or went is rounding when what is above and below it moved by the same amount.
- * Anything else has to keep its content and size, and be drawn as that shift explains. Browsers also
- * smooth edges in another way when something moved by whole pixels. In every case the picture has to
- * have moved as far as the elements did.
+ * By how much to move the new page so that what had moved is where it was. Then a browser has to draw
+ * it exactly as it did. The shifts that most elements have are the first.
  */
-export function roundingFilter(
-  before: Picture,
-  after: Picture,
+export function nudgesTo(
   boxesBefore: readonly Box[],
-  boxesAfter: readonly Box[],
-  pairs: ReadonlyMap<Box, Box>,
-): (change: Change) => boolean {
-  const known = boxesAfter.filter((box) => pairs.has(box));
-  const paired = new Set(pairs.values());
-  return (change) => {
-    if (isOneRow(change)) {
-      const around = neighbours(known, change.after).map((box) => movedBy(box, pairs));
-      return isDrawnAt(change, movedAlike(around));
+  browser: BrowserName,
+): (boxes: readonly Box[]) => number[] {
+  // The places that a browser can put things in are this many parts of a pixel apart.
+  const unit = browser === 'firefox' ? 60 : 64;
+  return (boxes) => {
+    const seen = new Map<number, number>();
+    for (const [now, old] of pairElements(boxesBefore, boxes)) {
+      const parts = Math.round((old[1] - now[1]) * unit);
+      if (parts !== 0) {
+        seen.set(parts, (seen.get(parts) ?? 0) + 1);
+      }
     }
-    const grown = Math.abs(change.after.height - change.before.height);
-    if (change.kind === 'space' || grown > 1) {
-      return false;
-    }
-    const moved = deciding(boxesAfter, change.after).map((box) => movedBy(box, pairs));
-    const down = movedAlike(moved);
-    return (
-      down !== undefined &&
-      isDrawnAt(change, down) &&
-      moved.every((one) => one && isSameSize(one)) &&
-      deciding(boxesBefore, change.before).every((box) => paired.has(box)) &&
-      isBetween(before, after, change.after, down) &&
-      isBetween(after, before, change.before, -down)
-    );
+    return [...seen]
+      .sort(([, one], [, other]) => other - one)
+      .slice(0, mostNudges)
+      .map(([parts]) => parts / unit + Math.sign(parts) * sliver);
   };
 }
 
-/** What the elements of two pages tell a comparison of their pictures. */
-export function helpFrom(
-  before: Picture,
+/** A picture of a page with what is known of it. */
+export interface View {
+  readonly picture: Picture;
+  readonly elements: readonly Box[];
+  /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
+  readonly page: number;
+}
+
+/**
+ * The place of a row that came or went, with what is above and below it. In empty room such a row can
+ * be told at any place, so all of the room is in it.
+ */
+function withNeighbours(
+  picture: Picture,
+  area: Rect,
+  boxes: readonly Box[],
+  from: number,
+  until: number,
+): Rect {
+  const room = roomAround(picture, area);
+  const [above, below] = [area.y, area.y + area.height].map((edge, at) => {
+    const ends = boxes
+      .filter(([x, , width]) => x < area.x + area.width && area.x < x + width)
+      .map(([, y, , tall]) => (at === 0 ? y + tall : y))
+      .filter((end) => (at === 0 ? end <= edge + reach : end >= edge - reach));
+    const near = at === 0 ? Math.max(from, ...ends) : Math.min(until, ...ends);
+    return Math.max(edge - farthest, Math.min(edge + farthest, near));
+  });
+  const top = Math.min(room.y, Math.floor(above ?? area.y));
+  const end = Math.max(room.y + room.height, Math.ceil(below ?? area.y));
+  const y = Math.max(from, top - reach);
+  const bottom = Math.min(until, end + reach);
+  return { ...area, y, height: Math.max(0, bottom - y) };
+}
+
+/**
+ * A part of a picture, `whole` rows lower. What is not compared in the new page, which is `down` lower
+ * itself, is not compared here either. Undefined when it is outside of the picture.
+ */
+function cutLower(
+  picture: Picture,
+  { x, y, width, height }: Rect,
+  whole: number,
   after: Picture,
-  boxesBefore: readonly Box[],
-  boxesAfter: readonly Box[],
-): Help {
-  const pairs = pairElements(boxesBefore, boxesAfter);
+  down: number,
+): Picture | undefined {
+  if (x < 0 || y + whole < 0 || x + width > picture.width || y + whole + height > picture.height) {
+    return undefined;
+  }
+  const pixels = new Uint32Array(width * height);
+  for (let row = 0; row < height; row++) {
+    for (let column = 0; column < width; column++) {
+      const value = picture.pixels[(y + whole + row) * picture.width + x + column] ?? 0;
+      const isOut = [Math.floor(down), Math.ceil(down)].some(
+        (step) => after.pixels[(y + row + step) * after.width + x + column] === 0,
+      );
+      pixels[row * width + column] = isOut ? 0 : value;
+    }
+  }
+  return { width, height, pixels };
+}
+
+/**
+ * When something above grows by part of a pixel, all that follows is drawn a pixel higher or lower
+ * here and there, and browsers smooth edges in another way when something moved at all. This tells
+ * which changes are only that, by looking at pictures in which the shift is undone:
+ * there the area has to be drawn exactly as before. Nothing is guessed, so it also
+ * holds for what the list of elements does not see.
+ */
+function provenFilter(
+  { picture: before, elements: boxesBefore, page }: View,
+  { picture: after, elements: boxesAfter, page: pageAfter }: View,
+  pairs: ReadonlyMap<Box, Box>,
+  proofs: readonly View[],
+): (change: Change) => boolean {
+  const known = boxesAfter.filter((box) => pairs.has(box));
+  // What was hidden in a part that scrolls is not next to the end of the page.
+  const inPage = known.filter(([, y]) => y < pageAfter);
+  const hidden = known.filter(([, y]) => y >= pageAfter);
+  const views = proofs.map(({ picture, elements }) => ({
+    picture,
+    places: new Map([...pairElements(boxesBefore, elements)].map(([now, old]) => [old, now])),
+  }));
+  return (change) => {
+    const grown = Math.abs(change.after.height - change.before.height);
+    if (views.length === 0 || grown > 1 || change.before.width !== change.after.width) {
+      return false;
+    }
+    const isRow = isOneRow(change);
+    const isPage = change.before.y + change.before.height <= page;
+    const near = isPage ? inPage : hidden;
+    const around = isRow ? neighbours(near, change.after) : deciding(near, change.after);
+    const moved = around.map((box) => movedBy(box, pairs));
+    const down = movedAlike(moved);
+    const lower = change.after.y - change.before.y;
+    if (down === undefined || Math.abs(lower - down) > 1) {
+      return false;
+    }
+    const top = Math.min(change.before.y, change.after.y - Math.ceil(down));
+    const bottom = Math.max(
+      change.before.y + change.before.height,
+      change.after.y + change.after.height - Math.floor(down),
+    );
+    if (top < 0 || bottom > before.height) {
+      return false;
+    }
+    const part = { ...change.before, y: top, height: bottom - top };
+    const [from, until] = isPage ? [0, page] : [page, before.height];
+    const area = isRow ? withNeighbours(before, part, boxesBefore, from, until) : part;
+    return views.some(({ picture, places }) => {
+      const shifts = around.map((box) => {
+        const old = pairs.get(box);
+        const now = old && places.get(old);
+        return now ? now[1] - old[1] : Number.NaN;
+      });
+      const [shift = Number.NaN] = shifts;
+      const whole = Math.round(shift);
+      if (!shifts.every((one) => Math.abs(one - whole) < nearly)) {
+        return false;
+      }
+      const now = cutLower(picture, area, whole, after, down);
+      return now !== undefined && isDrawnAlike(before, area, now);
+    });
+  };
+}
+
+/** What the elements of two pages, and pictures in which shifts are undone, tell a comparison. */
+export function helpFrom(before: View, after: View, proofs: readonly View[]): Help {
+  const pairs = pairElements(before.elements, after.elements);
   return {
+    ends: [before.page, after.page],
     hints: hintsFrom(pairs),
-    isNothing: roundingFilter(before, after, boxesBefore, boxesAfter, pairs),
+    isMisplaced: misplaced(pairs),
+    isNothing: provenFilter(before, after, pairs, proofs),
   };
 }

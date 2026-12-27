@@ -6,7 +6,7 @@ import type { Credentials } from './take.ts';
 /** The credentials of every site, by its origin. */
 export type Keyring = ReadonlyMap<string, Credentials>;
 
-const variable = 'LOOKDRIFT_CREDENTIALS';
+export const variable = 'LOOKDRIFT_CREDENTIALS';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -88,11 +88,4 @@ export async function readKeyring(
     throw new UsageError(`${name} can be read by others. Make it readable by its owner only`);
   }
   return parseKeyring(text, name);
-}
-
-/** Takes every secret out of a text. */
-export function redact(text: string, credentials: Credentials | undefined): string {
-  const { user, cookies = {} } = credentials ?? {};
-  const secrets = [user?.password, ...Object.values(cookies)].filter((secret) => secret);
-  return secrets.reduce<string>((clean, secret) => clean.replaceAll(secret ?? '', '***'), text);
 }

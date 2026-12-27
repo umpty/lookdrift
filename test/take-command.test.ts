@@ -32,13 +32,13 @@ test('remembers what changed by itself while taking', async (t) => {
   });
   const snapshot = join(await temporary(t), 'before');
   const taken = await lookdrift(['take', ...quick, address, snapshot]);
-  assert.match(taken.err, /a part changes by itself/);
+  assert.match(taken.err, /^note: p changes by itself/);
   const { status, err } = await lookdrift(['compare', snapshot, address]);
   assert.equal(status, 0);
-  assert.match(err, /a part changes by itself/);
+  assert.match(err, /p changes by itself/);
 });
 
-test('leaves out the dark only when a site has none', async (t) => {
+test('looks at the dark, also of a site that seems to have none', async (t) => {
   const plain = await folder(t, { 'index.html': page('Text') });
   const dark = await folder(t, {
     'index.html': page('Text<link rel="stylesheet" href="/dark.css">'),
@@ -46,9 +46,12 @@ test('leaves out the dark only when a site has none', async (t) => {
   });
   const looks = ['--browsers', 'chromium', '--widths', '800'];
   const same = await lookdrift(['compare', ...looks, plain, plain]);
-  assert.match(same.out, /1 page, 1 picture/);
+  assert.match(same.out, /1 page, 2 pictures/);
   const snapshot = join(await temporary(t), 'before');
-  assert.match((await lookdrift(['take', ...looks, plain, snapshot])).out, /^1 page, 1 picture in/);
+  assert.match(
+    (await lookdrift(['take', ...looks, plain, snapshot])).out,
+    /^1 page, 2 pictures in/,
+  );
   for (const args of [
     [...looks, plain, dark],
     [snapshot, dark],

@@ -25,6 +25,10 @@ export interface Help {
   readonly hints: readonly Hint[];
   /** Whether a change is a consequence that is not worth telling. */
   readonly isNothing: (change: Change) => boolean;
+  /** Whether a change shows something that is known to have gone to another place. */
+  readonly isMisplaced?: (change: Change) => boolean;
+  /** Where the page itself ends in both pictures. What is below it was hidden in parts that scroll. */
+  readonly ends?: readonly [number, number];
   /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
   readonly hasHiddenCause?: boolean;
 }
@@ -43,6 +47,7 @@ const flimsy = 2;
 const deepest = 7;
 const perChange = 200;
 const perNothing = 20;
+const perMisplaced = 50;
 const smallShare = 0.1;
 
 interface Part {
@@ -183,6 +188,7 @@ function gaps(runs: Run[], before: number, after: number): [number, number, numb
   return found;
 }
 
+/** Whether a part has one colour. What is not compared can have any. */
 function isPlain(part: Part): boolean {
   const { width, height } = part.rect;
   let first = ignored;
@@ -198,6 +204,57 @@ function isPlain(part: Part): boolean {
     }
   }
   return true;
+}
+
+/** Adds the rows of a part to one row when they are all alike, such as those of an empty box. */
+function isOneRowDeep(part: Part, row: Uint32Array): boolean {
+  const { width, height } = part.rect;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const value = pixel(part, x, y);
+      if (value !== ignored) {
+        row[x] ||= value;
+        if (value !== row[x]) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether there is nothing in a part of a picture. */
+export function isBlank(picture: Picture, rect: Rect): boolean {
+  return isPlain({ picture, rect });
+}
+
+/** Whether a change is about nothing but the height of something that is the same in all its rows. */
+export function isRoomOnly({ before, after }: Change, one: Picture, other: Picture): boolean {
+  const row = new Uint32Array(before.width);
+  return (
+    before.width === after.width &&
+    before.height !== after.height &&
+    isOneRowDeep({ picture: one, rect: before }, row) &&
+    isOneRowDeep({ picture: other, rect: after }, row)
+  );
+}
+
+/**
+ * All the rows around a place that are like the ones next to it. Rows that come or go there can be
+ * told at any of them.
+ */
+export function roomAround(picture: Picture, rect: Rect): Rect {
+  const row = (y: number): Part => ({ picture, rect: { ...rect, y, height: 1 } });
+  let [top, bottom] = [rect.y, rect.y + rect.height];
+  const above = new Uint32Array(rect.width);
+  while (top > 0 && isOneRowDeep(row(top - 1), above)) {
+    top--;
+  }
+  const below = new Uint32Array(rect.width);
+  while (bottom < picture.height && isOneRowDeep(row(bottom), below)) {
+    bottom++;
+  }
+  return { ...rect, y: top, height: bottom - top };
 }
 
 function isIgnored(part: Part): boolean {
@@ -389,21 +446,32 @@ function withoutReturns(changes: Change[]): Change[] {
 
 /**
  * When one of the parts next to each other grows, the others get room below them. That room is a
- * consequence and is left out.
+ * consequence and is left out. Only the last room of a part can be one, and only when it makes up
+ * for all of the growth.
  */
 function withoutEchoes(parts: Change[][], grown: number): Change[] {
   const real = parts.map(withoutReturns);
   if (grown === 0) {
     return real.flat();
   }
-  const explained = real.some((changes) => changes.some(({ kind }) => kind !== 'space'));
-  const rooms = real.filter((changes) => changes.every(({ kind }) => kind === 'space'));
-  const first = explained
-    ? undefined
-    : rooms
-        .filter((changes) => changes.length > 0)
-        .sort((one, other) => (one[0]?.after.y ?? 0) - (other[0]?.after.y ?? 0))[0];
-  return real.filter((changes) => !rooms.includes(changes) || changes === first).flat();
+  const growthOf = ({ before, after }: Change) => after.height - before.height;
+  const echoes = real.map((changes) => {
+    const own = changes.reduce((sum, change) => sum + growthOf(change), 0);
+    const last = [...changes].sort((one, other) => other.after.y - one.after.y)[0];
+    const isRoom = last?.kind === 'space' && growthOf(last) !== 0;
+    return isRoom && own === grown ? last : undefined;
+  });
+  // Without a part that grew on its own, one of them is no echo: the smallest, and then the first.
+  const isExplained = real.some((changes, at) => changes.length > 0 && !echoes[at]);
+  const [first] = echoes
+    .filter((echo) => echo !== undefined)
+    .sort(
+      (one, other) =>
+        Math.abs(growthOf(one)) - Math.abs(growthOf(other)) || one.after.y - other.after.y,
+    );
+  return real.flatMap((changes, at) =>
+    changes.filter((change) => change !== echoes[at] || (!isExplained && change === first)),
+  );
 }
 
 function cost(changes: Change[], help: Help | undefined): number {
@@ -413,7 +481,8 @@ function cost(changes: Change[], help: Help | undefined): number {
     if (help?.isNothing(change)) {
       sum += perNothing;
     } else {
-      sum += perChange + (kind === 'space' ? 0 : area(before) + area(after));
+      const size = kind === 'space' ? 0 : area(before) + area(after);
+      sum += perChange + size * (help?.isMisplaced?.(change) ? perMisplaced : 1);
     }
   }
   return sum;
@@ -432,15 +501,20 @@ function cheapest(options: Change[][], help: Help | undefined): Change[] {
 }
 
 /** Remembers the answers of a help, because the same change is part of many explanations. */
-function once({ hints, isNothing }: Pick<Help, 'hints' | 'isNothing'>): Help {
-  const known = new WeakMap<Change, boolean>();
-  return {
-    hints,
-    isNothing: (change) => {
-      const answer = known.get(change) ?? isNothing(change);
+function once({ hints, isNothing, isMisplaced, hasHiddenCause = false }: Help): Help {
+  const remember = (ask: (change: Change) => boolean) => {
+    const known = new WeakMap<Change, boolean>();
+    return (change: Change) => {
+      const answer = known.get(change) ?? ask(change);
       known.set(change, answer);
       return answer;
-    },
+    };
+  };
+  return {
+    hints,
+    hasHiddenCause,
+    isNothing: remember(isNothing),
+    ...(isMisplaced && { isMisplaced: remember(isMisplaced) }),
   };
 }
 
@@ -495,6 +569,14 @@ function nearlyEven(a: Part, b: Part, depth: number): Change[][] {
   ];
 }
 
+/** Whether a part of a picture is drawn like another picture of that size. */
+export function isDrawnAlike(picture: Picture, rect: Rect, other: Picture): boolean {
+  const { width, height } = other;
+  return (
+    boxes({ picture, rect }, { picture: other, rect: { x: 0, y: 0, width, height } }).length === 0
+  );
+}
+
 /** The smallest set of changes that turns the one part into the other. */
 function explain(a: Part, b: Part, depth: number): Change[] {
   const all = whole(a, b);
@@ -506,7 +588,9 @@ function explain(a: Part, b: Part, depth: number): Change[] {
   const options = [all];
   if (sameWidth && sameHeight) {
     const found = boxes(a, b);
-    if (cost(found, a.help) <= smallShare * cost(all, undefined) + perChange) {
+    const isSmall = cost(found, undefined) <= smallShare * cost(all, undefined) + perChange;
+    // Rows that moved within a page of the same height differ little, and are not what changed.
+    if (isSmall && !found.some((change) => a.help?.isMisplaced?.(change))) {
       return depth < deepest ? bands(found).flatMap((band) => sideways(a, b, band)) : found;
     }
     options.push(found);
@@ -609,13 +693,56 @@ function tighten(change: Change, before: Picture, after: Picture): Change {
 }
 
 /** Whether a change is empty room and nothing comes after it: a window that a page does not fill. */
-function isRoomBelow({ kind, before, after }: Change, one: Picture, other: Picture): boolean {
-  const isLast = (rect: Rect, picture: Picture) => {
+function isRoomBelow(change: Change, one: Part, other: Part): boolean {
+  const isLast = (rect: Rect, { picture, rect: page }: Part) => {
     const y = rect.y + rect.height;
-    const below = { x: 0, y, width: picture.width, height: picture.height - y };
-    return isPlain({ picture, rect: below });
+    return isPlain({ picture, rect: { ...page, y, height: page.y + page.height - y } });
   };
-  return kind === 'space' && isLast(before, one) && isLast(after, other);
+  return (
+    isRoomOnly(change, one.picture, other.picture) &&
+    isLast(change.before, one) &&
+    isLast(change.after, other)
+  );
+}
+
+/** Where the empty room at the end of a page begins, and the colour it has. */
+function endOf(part: Part): { readonly row: number; readonly colour: number } {
+  const { width, height } = part.rect;
+  const colour = width > 0 && height > 0 ? pixel(part, 0, height - 1) : ignored;
+  let row = height;
+  const isEmpty = (y: number) => {
+    for (let x = 0; x < width; x++) {
+      if (pixel(part, x, y) !== colour) {
+        return false;
+      }
+    }
+    return true;
+  };
+  while (colour !== ignored && row > 0 && isEmpty(row - 1)) {
+    row--;
+  }
+  return { row, colour };
+}
+
+/**
+ * Compares two pages, and also without the empty room at their end: it often only fills the window
+ * and gets smaller when the page grows.
+ */
+function explainPage(a: Part, b: Part): Change[] {
+  const all = explain(a, b, 0);
+  const [one, other] = [endOf(a), endOf(b)];
+  const [roomBefore, roomAfter] = [a.rect.height - one.row, b.rect.height - other.row];
+  if (one.colour !== other.colour || roomBefore === roomAfter) {
+    return all;
+  }
+  const { width } = a.rect;
+  const content = explain(cut(a, 0, 0, width, one.row), cut(b, 0, 0, width, other.row), 0);
+  const room = explain(
+    cut(a, 0, one.row, width, roomBefore),
+    cut(b, 0, other.row, width, roomAfter),
+    deepest,
+  );
+  return cost(content, a.help) + perNothing < cost(all, a.help) ? [...content, ...room] : all;
 }
 
 /**
@@ -624,18 +751,26 @@ function isRoomBelow({ kind, before, after }: Change, one: Picture, other: Pictu
  */
 export function compare(before: Picture, after: Picture, help?: Help): Change[] {
   const width = Math.min(before.width, after.width);
-  const left = (picture: Picture): Part => ({
+  const asked = help && once(help);
+  const [endBefore, endAfter] = help?.ends ?? [before.height, after.height];
+  const part = (picture: Picture, y: number, end: number): Part => ({
     picture,
-    rect: { x: 0, y: 0, width, height: picture.height },
-    ...(help && { help: once(help) }),
+    rect: { x: 0, y, width, height: end - y },
+    ...(asked && { help: asked }),
   });
-  const found = replaced(explain(left(before), left(after), 0), before, after);
-  const told = help ? found.filter((change) => !help.isNothing(change)) : found;
-  const real = told.length > 0 || help?.hasHiddenCause ? told : found;
-  const last = real.at(-1);
-  if (last && real.length > 1 && isRoomBelow(last, before, after)) {
-    real.pop();
-  }
+  const parts = [
+    [part(before, 0, endBefore), part(after, 0, endAfter)],
+    [part(before, endBefore, before.height), part(after, endAfter, after.height)],
+  ] as const;
+  const found = parts.map(([a, b]) => replaced(explainPage(a, b), before, after));
+  const told = found.map((some) => some.filter((change) => !asked?.isNothing(change)));
+  const isTold = told.some((some) => some.length > 0) || help?.hasHiddenCause === true;
+  const all = isTold ? told : found;
+  const isCaused = all.flat().length > 1 || help?.hasHiddenCause === true;
+  const real = all.flatMap((some, at) => {
+    const [a, b] = parts[at] ?? parts[0];
+    return isCaused ? some.filter((change) => !isRoomBelow(change, a, b)) : some;
+  });
   const changes = join(real).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({

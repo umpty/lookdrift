@@ -33,16 +33,22 @@ export function isLocal({ hostname }: URL): boolean {
 
 const bare = (host: string) => host.replace(/^www\./, '');
 
+/** Whether an address is the same site as before, under its other name or on a safe connection. */
+export function isSameSite(end: URL, site: URL): boolean {
+  const isSafe = end.protocol === site.protocol || end.protocol === 'https:';
+  return isSafe && bare(end.hostname) === bare(site.hostname) && end.port === site.port;
+}
+
 /**
  * Where a site really is, when it sends its visitors from one of its names to the other or to a
- * safe connection. Undefined when it sends them to another site.
+ * safe connection. Undefined when it sends them to another site, and another port is one.
  */
 export async function settle(site: URL, credentials?: Credentials): Promise<URL | undefined> {
   const end = (await ask(site, site, credentials))?.address ?? site;
   if (end.origin === site.origin) {
     return site;
   }
-  return bare(end.hostname) === bare(site.hostname) ? new URL(site.pathname, end) : undefined;
+  return isSameSite(end, site) ? new URL(site.pathname, end) : undefined;
 }
 
 async function readSitemaps(
@@ -113,6 +119,13 @@ export async function findPages(
   return { paths: [...paths], follow: paths.size === 1, robots };
 }
 
+/** A path with the names in its query, and not their values. */
+function withoutValues(path: string): string {
+  const [name = '', query = ''] = path.split('?', 2);
+  const keys = new Set([...new URLSearchParams(query).keys()]);
+  return `${name}?${[...keys].map((key) => `${encodeURIComponent(key)}=...`).join('&')}`;
+}
+
 /** The pages that the links of a page lead to. */
 export function follow(
   links: readonly Link[],
@@ -131,7 +144,7 @@ export function follow(
     if (kind === 'acts') {
       leaveOut(leftOut, 'not visited, the link may do something', path);
     } else if (kind === 'query') {
-      leaveOut(leftOut, 'not visited, the address has a query', path);
+      leaveOut(leftOut, 'not visited, the address has a query', withoutValues(path));
     } else if (mayVisit(robots, url.pathname)) {
       paths.add(path);
     } else {

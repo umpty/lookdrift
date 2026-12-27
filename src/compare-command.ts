@@ -2,13 +2,13 @@ import { visible } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { drawCard, drawsTheSame } from './card.ts';
 import { type Command, type Shared, toSettings, UsageError } from './options.ts';
-import { type LeftOut, leaveOut } from './pages.ts';
+import { leaveOut } from './pages.ts';
 import { checkPlace, Report } from './report.ts';
 import { compareSites, type Result } from './session.ts';
-import type { Look, Settings } from './settings.ts';
-import type { Visit } from './side.ts';
+import type { Settings } from './settings.ts';
+import { otherNames, type Visit } from './side.ts';
 import { type Snapshot, SnapshotError } from './snapshot.ts';
-import { identify, type Live, type Source } from './source.ts';
+import { identify, type Live, SiteError, type Source } from './source.ts';
 import { Summary } from './summary.ts';
 import { describe, describeUnchecked, useColour } from './text.ts';
 import {
@@ -19,6 +19,7 @@ import {
   open,
   ProgressLine,
   prepare,
+  type Tools,
   type World,
   wanted,
 } from './work.ts';
@@ -37,7 +38,14 @@ async function checkMachine(snapshot: Snapshot, browsers: Browsers, name: string
 type CompareCommand = Command & { kind: 'compare' };
 
 /** Which pages to start with, and which to add from the links. Pages a snapshot never got to are unknown, not new. */
-function choosePages(shared: Shared, before: Snapshot | Live, after: Live, leftOut: LeftOut) {
+function choosePages(
+  shared: Shared,
+  before: Snapshot | Live,
+  after: Live,
+  tools: Tools,
+  hasOtherNames: boolean,
+) {
+  const { leftOut } = tools;
   const old = 'manifest' in before ? before.manifest : undefined;
   const oldPaths =
     'manifest' in before ? before.manifest.pages.map(({ path }) => path) : before.found.paths;
@@ -49,14 +57,34 @@ function choosePages(shared: Shared, before: Snapshot | Live, after: Live, leftO
     }
     return !lost;
   };
+  /** Leaves out what the other side has already under another name of the same file. */
+  const lists = { before: new Set<string>(), after: new Set<string>() };
+  const onlyNew = (paths: readonly string[], side: 'before' | 'after') => {
+    const other = lists[side === 'before' ? 'after' : 'before'];
+    return paths.filter((path) => {
+      const names = hasOtherNames && !other.has(path) ? otherNames(path) : [];
+      const isThere = names.some((name) => other.has(name));
+      if (!isThere) {
+        lists[side].add(path);
+      }
+      return !isThere;
+    });
+  };
   const next = ([one, other]: readonly [Visit, Visit]) => {
     const fromOld = 'manifest' in before ? [] : linksOf(one, before, leftOut);
-    const fromNew = linksOf(other, after, leftOut).filter(isKnown);
-    return wanted({ ...shared, pages: [] }, [...fromOld, ...fromNew], leftOut);
+    const paths = [
+      ...onlyNew(fromOld, 'before'),
+      ...onlyNew(linksOf(other, after, leftOut), 'after').filter(isKnown),
+    ];
+    return wanted({ ...shared, pages: [] }, paths, tools);
   };
+  const paths = [
+    ...onlyNew(oldPaths, 'before'),
+    ...onlyNew(after.found.paths, 'after').filter(isKnown),
+  ];
   return {
     most: old ? Math.max(shared.most, oldPaths.length) : shared.most,
-    paths: wanted(shared, [...oldPaths, ...after.found.paths.filter(isKnown)], leftOut),
+    paths: wanted(shared, paths, tools),
     next,
   };
 }
@@ -89,46 +117,52 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
   if (before.kind === 'snapshot') {
     await checkMachine(before.snapshot, tools.browsers, before.name);
   }
+  const hasOtherNames =
+    after.kind === 'folder' ||
+    before.kind === 'folder' ||
+    (before.kind === 'snapshot' && before.snapshot.manifest.folder);
   const old =
     before.kind === 'snapshot'
       ? before.snapshot
-      : await open(before, settings, shared, tools, world);
-  const now = await open(after, settings, shared, tools, world);
+      : await open(before, settings, shared, tools, world, hasOtherNames);
+  const now = await open(after, settings, shared, tools, world, hasOtherNames);
   const live = 'manifest' in old ? [now] : [old, now];
+  if (!('manifest' in old) && old.site.href === now.site.href) {
+    throw new SiteError(`both sides are ${now.site.href}, so nothing could differ`);
+  }
 
-  const [summary, report] = [new Summary(), new Report()];
+  const [summary, report] = [new Summary(), new Report(world.veil)];
   const plan = {
-    ...choosePages(shared, old, now, leftOut),
+    ...choosePages(shared, old, now, tools, hasOtherNames),
     before: 'manifest' in old ? old : old.side,
     after: now.side,
     settings,
     jobs: jobsFor(shared, live),
-    sameInDark: ({ browser }: Look) =>
-      live.length === 2 && live.every(({ side }) => !side.mayHaveDark(browser)),
   };
   const paths = await compareSites(plan, leftOut, async (result, progress) => {
     line.show(progress);
     summary.add(result);
     report.add(result);
     if (json) {
-      world.out.write(`${JSON.stringify(toJson(result))}\n`);
+      world.out.json(toJson(result));
     }
   });
   line.end();
   summary.addLeftOut(leftOut);
-  summary.demand(shared.pages);
+  const asked = 'manifest' in old ? old.manifest.asked : [];
+  summary.demand([...new Set([...shared.pages, ...(shared.pages.length > 0 ? [] : asked)])]);
   summary.sort(paths);
   if (json) {
     for (const [reason, missed] of leftOut) {
       for (const path of missed) {
-        world.out.write(`${JSON.stringify({ path, state: 'left out', reason })}\n`);
+        world.out.json({ path, state: 'left out', reason });
       }
     }
   } else {
-    const coloured = useColour(shared.colour, world.out.isTTY ?? false, world.environment);
+    const coloured = useColour(shared.colour, world.out.isTTY, world.environment);
     world.out.write(describe(summary, settings, coloured));
   }
-  world.err.write(describeUnchecked(summary));
+  world.err.write(describeUnchecked(summary, settings));
   await writeReport(command, world, { summary, report, settings, before, after });
   if (summary.differences.size > 0) {
     return exitCodes.differs;
@@ -168,8 +202,8 @@ async function writeReport(
 
 function toJson({ path, look, outcome }: Result): unknown {
   if (outcome.kind === 'compared') {
-    const { changes, unsteady, notes } = outcome;
-    return { path, ...look, state: 'compared', changes, unsteady, notes };
+    const { kind: state, pictures: _, ...rest } = outcome;
+    return { path, ...look, state, ...rest };
   }
   const { kind, ...rest } = outcome;
   return { path, ...look, state: kind, ...rest };

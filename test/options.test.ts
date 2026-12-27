@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseKeyring, readKeyring, redact } from '../src/credentials.ts';
+import { parseKeyring, readKeyring } from '../src/credentials.ts';
 import { parseCommand, toSettings, UsageError } from '../src/options.ts';
 import { looks } from '../src/settings.ts';
 import { useColour, where } from '../src/text.ts';
@@ -132,12 +132,6 @@ test('takes credentials from a file of its owner only', async (t) => {
   const environment = { LOOKDRIFT_CREDENTIALS: '{"https://a.test": {}}' };
   assert.equal((await readKeyring(undefined, environment)).size, 1);
   assert.equal((await readKeyring(undefined, {})).size, 0);
-});
-
-test('takes secrets out of a text', () => {
-  const credentials = { user: { name: 'me', password: 'pw' }, cookies: { s: 'abc' } };
-  assert.equal(redact('pw and abc and me', credentials), '*** and *** and me');
-  assert.equal(redact('pw', undefined), 'pw');
 });
 
 test('uses colour for people only', () => {

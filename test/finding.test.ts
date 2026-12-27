@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { addressIn, judgeLink, pathIn, visible } from '../src/address.ts';
 import { ask } from '../src/ask.ts';
-import { onSite } from '../src/pages.ts';
+import { isSameSite, onSite } from '../src/pages.ts';
 import { mayVisit, parseRobots } from '../src/robots.ts';
 import { parseSitemap } from '../src/sitemap.ts';
 
@@ -110,6 +110,28 @@ test('stays fast on a rule made to be slow', () => {
   const start = performance.now();
   assert.equal(mayVisit(rules, `/${'a'.repeat(20_000)}`), true);
   assert.ok(performance.now() - start < 5000);
+});
+
+test('knows the other name of a site, and not another port or a connection that is less safe', () => {
+  const same: [string, string][] = [
+    ['http://example.com', 'https://example.com'],
+    ['http://example.com', 'https://www.example.com'],
+    ['https://www.example.com', 'https://example.com'],
+    ['http://example.com:8080', 'http://www.example.com:8080'],
+  ];
+  const other: [string, string][] = [
+    ['http://example.com:8080', 'http://example.com:8081'],
+    ['http://example.com:8080', 'https://example.com'],
+    ['http://example.com', 'http://example.com:3000'],
+    ['https://example.com', 'http://example.com'],
+    ['https://example.com', 'https://shop.example.com'],
+  ];
+  for (const [one, end] of [...same, ...other]) {
+    assert.equal(
+      isSameSite(new URL(end), new URL(one)),
+      same.some(([a, b]) => a === one && b === end),
+    );
+  }
 });
 
 test('reads sitemaps', () => {

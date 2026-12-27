@@ -89,6 +89,35 @@ test('shows a change below something that moved', () => {
   ]);
 });
 
+test('shows what moved a little beside something that grew', () => {
+  const page = (grown: number, down: number, right: number) => {
+    const canvas = new Canvas(1000, 700 + grown);
+    canvas.fill({ x: 20, y: 20, width: 400, height: 200 + grown }, 0xff2244cc);
+    canvas.text(600, 40, 300, 5);
+    canvas.fill({ x: 600 + right, y: 100 + down, width: 40, height: 40 }, black);
+    canvas.text(600, 200 + down, 300, 6);
+    canvas.text(20, 400 + grown, 900, 7);
+    return canvas;
+  };
+  assert.equal(compare(page(0, 0, 0), page(50, 0, 0)).length, 1);
+  assert.equal(compare(page(0, 0, 0), page(50, 1, 0)).length, 2);
+  assert.equal(compare(page(0, 0, 0), page(50, 0, 1)).length, 2);
+});
+
+test('shows a little room below something that came, on both sides of a gap', () => {
+  const page = (grown: number, down: number) => {
+    const canvas = new Canvas(1000, 700 + grown + down);
+    canvas.fill({ x: 20, y: 0, width: 960, height: grown }, 0xff2244cc);
+    canvas.text(20, 40 + grown, 300, 5);
+    canvas.text(600, 40 + grown, 300, 6);
+    canvas.text(20, 200 + grown + down, 300, 7);
+    canvas.text(600, 200 + grown + down, 300, 8);
+    return canvas;
+  };
+  const kinds = compare(page(0, 0), page(50, 1)).map(({ kind }) => kind);
+  assert.deepEqual(kinds.sort(), ['added', 'space']);
+});
+
 test('shows an item that came in a row, and not the ones that made room', () => {
   const bar = (seeds: number[]) => {
     const canvas = draw();

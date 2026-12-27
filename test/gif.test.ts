@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { firstFrame } from '../src/gif.ts';
-import { lookdrift, page, quick, site } from './site.ts';
+import { alias, lookdrift, page, quick, site } from './site.ts';
 
 const start = [...Buffer.from('GIF89a'), 1, 0, 1, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 255];
 const loop = [0x21, 0xff, 11, ...Buffer.from('NETSCAPE2.0'), 3, 1, 0, 0, 0];
@@ -39,7 +39,7 @@ test('finds no difference in a page with a moving GIF, in every browser', async 
     response.end(page('<img src="/a.gif" width="80" height="80" alt="">'));
   });
   const { status, err } = await lookdrift([
-    ...['compare', ...quick.slice(2), '--max-pages', '1', address, address],
+    ...['compare', ...quick.slice(2), '--max-pages', '1', address, alias(address)],
   ]);
   assert.deepEqual([status, err], [0, '']);
 });

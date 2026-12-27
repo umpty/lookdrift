@@ -1,10 +1,11 @@
 import type { Browser, BrowserContext, Page, Request, Route } from 'playwright-core';
+import { openAreas, stack } from './areas.ts';
 import type { Cache } from './cache.ts';
 import { firstFrame } from './gif.ts';
 import * as inpage from './inpage.ts';
 import { isAdvert, isCounter, notices } from './noise.ts';
 import { UsageError } from './options.ts';
-import { mostPixels } from './png.ts';
+import { decodePng, encodePng, mostPixels } from './png.ts';
 import type { Look, Settings } from './settings.ts';
 import { within } from './within.ts';
 
@@ -14,14 +15,27 @@ export interface Credentials {
   readonly cookies: Readonly<Record<string, string>>;
 }
 
+/** A page that was moved up or down. */
+export interface Nudged {
+  readonly file: Buffer;
+  readonly elements: readonly inpage.Box[];
+  readonly page: number;
+}
+
+/** Decides by how much to move a page for more pictures, from where its elements are. */
+export type Nudge = (elements: readonly inpage.Box[]) => readonly number[];
+
 export interface Shot {
   readonly status: number;
   /** The address the page ended on. */
   readonly address: string;
   readonly files: readonly Buffer[];
   readonly elements: readonly inpage.Box[];
+  /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
+  readonly page: number;
   readonly links: readonly inpage.Link[];
   readonly notes: readonly string[];
+  readonly nudged: readonly Nudged[];
 }
 
 /** The page could not be photographed. The message is for people. */
@@ -40,6 +54,7 @@ const quietTime = 8 * second;
 const drawTime = 3 * second;
 const frameTime = 5 * second;
 const wholeTime = 90 * second;
+const nudgeTime = 20 * second;
 const settled = 150;
 const steadyTries = 8;
 const mostHops = 4;
@@ -95,7 +110,7 @@ class Traffic {
 
   #report(request: Request): void {
     if (['stylesheet', 'script', 'image', 'font'].includes(request.resourceType())) {
-      this.broken.add(request.url().split(/[?#]/, 1)[0]?.slice(0, 300) ?? '');
+      this.broken.add(request.url().split(/[?#]/, 1)[0] ?? '');
     }
   }
 
@@ -264,6 +279,7 @@ export async function take(
   settings: Settings,
   target: { readonly address: URL; readonly site: URL; readonly credentials?: Credentials },
   cache: Cache,
+  nudge?: Nudge,
 ): Promise<Shot> {
   const context = await openContext(browser, look, settings, target.site, target.credentials);
   try {
@@ -285,7 +301,7 @@ export async function take(
         await route.continue();
       }
     });
-    const work = photograph(page, traffic, look, settings, target.address);
+    const work = photograph(page, traffic, look, settings, target.address, nudge);
     const shot = await within(wholeTime, work);
     if (!shot) {
       throw new TakeError(`the page was not done after ${wholeTime / second} seconds`);
@@ -312,7 +328,7 @@ async function answerStill(route: Route): Promise<void> {
   }
 }
 
-async function open(page: Page, address: URL): Promise<number> {
+async function open(page: Page, address: URL): Promise<void> {
   let response: Awaited<ReturnType<Page['goto']>>;
   try {
     response = await page.goto(address.href, { waitUntil: 'domcontentloaded', timeout: openTime });
@@ -327,7 +343,6 @@ async function open(page: Page, address: URL): Promise<number> {
   if (!/html/i.test(type)) {
     throw new NotAPage(type);
   }
-  return response?.status() ?? 200;
 }
 
 function explainFailure(reason: string): string {
@@ -347,17 +362,54 @@ function explainFailure(reason: string): string {
   return `the browser could not open it${code ? ` (${code})` : ''}`;
 }
 
+/** Whether a request is for the page itself, and not for a frame in it. */
+function isPage(request: Request, page: Page): boolean {
+  try {
+    return request.isNavigationRequest() && request.frame() === page.mainFrame();
+  } catch {
+    return false;
+  }
+}
+
+/** Takes the picture of a page as it is now, with what is hidden in its parts below it. */
+async function complete(
+  page: Page,
+  look: Look,
+  time: PageTime,
+  taken: readonly Buffer[],
+): Promise<Pick<Shot, 'files' | 'elements' | 'page' | 'notes'>> {
+  const size = pictureSize(await page.evaluate(inpage.size), look);
+  const room = Math.min(tallest, Math.floor(mostPixels / size.width)) - size.height;
+  const opened = await openAreas(page, size, room, () => time.run([scrollTime]));
+  const { areas, strips, pictures, boxes, notes } = opened;
+  const seen = await page.evaluate(inpage.elements, { areas, strips, most: mostElements });
+  await areas.dispose();
+  const files =
+    pictures.length > 0
+      ? taken.map((file) => encodePng(stack(decodePng(file), pictures), 1))
+      : taken;
+  return { files, elements: [...seen, ...boxes], page: size.height, notes };
+}
+
 async function photograph(
   page: Page,
   traffic: Traffic,
   look: Look,
   settings: Settings,
   address: URL,
+  nudge: Nudge | undefined,
 ): Promise<Shot> {
-  const status = await open(page, address);
+  let status = 200;
+  page.on('response', (response) => {
+    if (isPage(response.request(), page) && (response.status() < 300 || response.status() >= 400)) {
+      status = response.status();
+    }
+  });
+  await open(page, address);
   for (let hops = 0; hops < mostHops; hops++) {
     try {
-      return { status, ...(await portray(page, traffic, look, settings)) };
+      const shot = await portray(page, traffic, look, settings, nudge);
+      return { status, ...shot };
     } catch (error) {
       // A page may send its visitor on with a script, at any moment.
       if (!/context was destroyed|because of a navigation/i.test(String(error))) {
@@ -373,6 +425,7 @@ async function portray(
   traffic: Traffic,
   look: Look,
   settings: Settings,
+  nudge: Nudge | undefined,
 ): Promise<Omit<Shot, 'status'>> {
   const notes: string[] = [];
   await page.waitForLoadState('load', { timeout: loadTime }).catch(() => {
@@ -393,26 +446,33 @@ async function portray(
     notes.push('the scripts of the page were too slow to finish');
   }
   notes.push(...(await hideParts(page, settings)));
-  const files = await steadyPictures(page, look);
+  const taken = await steadyPictures(page, look);
   const whole = await page.evaluate(inpage.size);
   const { height } = pictureSize(whole, look);
   if (whole.height > height) {
     notes.push(`cut off at ${height} pixels`);
   }
-  const elements = await page.evaluate(inpage.elements, mostElements);
-  if (elements.length === 0 && !(await page.evaluate(inpage.hasText))) {
-    notes.push('there is nothing to see');
-  }
+  const { files, elements, page: rows, notes: hidden } = await complete(page, look, time, taken);
+  notes.push(...hidden);
   if (await page.evaluate(inpage.hasFilm)) {
     notes.push('film not played');
   }
   notes.push(...traffic.refused);
   notes.push(...[...traffic.broken].map((broken) => `not loaded: ${broken}`));
-  return {
-    address: page.url(),
-    files,
-    elements,
-    links: await page.evaluate(inpage.links),
-    notes,
-  };
+  const [address, links] = [page.url(), await page.evaluate(inpage.links)];
+  const nudged: Nudged[] = [];
+  const end = Date.now() + nudgeTime;
+  for (const by of nudge?.(elements) ?? []) {
+    if (Date.now() > end) {
+      break;
+    }
+    await page.evaluate(inpage.nudge, by);
+    await within(frameTime, page.evaluate(inpage.frame));
+    const file = (await steadyPictures(page, look)).slice(-1);
+    const moved = await complete(page, look, time, file);
+    nudged.push(
+      ...moved.files.map((one) => ({ file: one, elements: moved.elements, page: moved.page })),
+    );
+  }
+  return { address, files, elements, page: rows, links, notes, nudged };
 }

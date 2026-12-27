@@ -2,7 +2,7 @@ import { visible } from './address.ts';
 import { count } from './count.ts';
 import type { Colour } from './options.ts';
 import { type Look, looks, type Settings } from './settings.ts';
-import type { Difference, Summary } from './summary.ts';
+import type { Difference, Summary, Unchecked } from './summary.ts';
 
 const listed = 3;
 
@@ -70,9 +70,27 @@ export function describe(summary: Summary, settings: Settings, coloured: boolean
   return `${parts.join('')}${outcome}\n`;
 }
 
+/** What was not compared, with its place, and the looks when it was not in all of them. */
+export function describeNote({ what, looks: seen, sizes }: Unchecked, settings: Settings): Note {
+  const [size] = sizes;
+  const place = size === undefined ? '' : `, ${sizes.size > 1 ? 'such as ' : ''}${size}`;
+  const keys = new Set(seen.map(({ browser, width, scheme }) => `${browser} ${width} ${scheme}`));
+  const isPart = keys.size > 0 && (size !== undefined || keys.size < looks(settings).length);
+  return { what: `${what}${place}`, where: isPart ? where(seen, settings) : '' };
+}
+
+interface Note {
+  readonly what: string;
+  readonly where: string;
+}
+
 /** What was not compared, or not in full. */
-export function describeUnchecked(summary: Summary): string {
+export function describeUnchecked(summary: Summary, settings: Settings): string {
   return [...summary.unchecked.values()]
-    .map(({ what, paths }) => `note: ${visible(what)}: ${some(paths)}\n`)
+    .map((one) => {
+      const { what, where: looked } = describeNote(one, settings);
+      const end = looked === '' ? '' : ` (${looked})`;
+      return `note: ${visible(what)}: ${some(one.paths)}${end}\n`;
+    })
     .join('');
 }
