@@ -274,19 +274,32 @@ test('tells one of two changes that a single difference is told as', () => {
   const before = { ...view, picture: drawn(), elements: old };
   const after = { ...view, page: 130, picture: new Canvas(100, 130), elements: all(5.4) };
   const words: Change = { ...same, after: { ...same.after, height: 6 } };
-  const settled = (...spots: Rect[]) => {
+  // Right at the lower edge of the element, so what is above and below it is farther away.
+  const edge: Change = {
+    kind: 'space',
+    before: { x: 0, y: 57, width: 100, height: 0 },
+    after: { x: 0, y: 62, width: 100, height: 1 },
+  };
+  const settled = (changes: Change[], ...spots: Rect[]) => {
     const picture = drawn();
     for (const spot of spots) {
       picture.fill(spot, 0xff2244cc);
     }
     const help = helpFrom(before, after, [{ ...before, picture, by: -5.4, still: [] }]);
-    return help.settle?.([words, row]);
+    return help.settle?.(changes);
   };
-  const [inWords, inRow] = [47, 66].map((y) => ({ x: 20, y, width: 3, height: 3 }));
+  const [inWords, inRow] = [47, 58].map((y) => ({ x: 20, y, width: 3, height: 3 }));
   assert.ok(inWords && inRow);
-  assert.deepEqual(settled(inWords), [words]);
-  assert.deepEqual(settled(inRow), [row]);
-  assert.deepEqual(settled(inWords, inRow), [words, row]);
+  const both = [words, edge];
+  assert.deepEqual(settled(both, inWords), [words]);
+  assert.deepEqual(settled(both, inRow), [edge]);
+  assert.deepEqual(settled(both, inWords, inRow), both);
+  const again = {
+    ...words,
+    before: { ...words.before, height: 4 },
+    after: { ...words.after, height: 5 },
+  };
+  assert.equal(settled([words, again], inWords)?.length, 1);
 });
 
 test('tells no row that came as a part of what is drawn in another way', () => {
