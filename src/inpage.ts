@@ -343,7 +343,8 @@ export function nudge(by: number): [number, number, number, number][] | undefine
       [...element.childNodes].some(
         (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() !== '',
       );
-    if (isSeen) {
+    const isBeside = old.right <= 0 || old.left >= root.clientWidth;
+    if (isSeen && !isBeside) {
       still.push([old.left + window.scrollX, old.top + window.scrollY, old.width, old.height]);
     }
   });

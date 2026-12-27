@@ -7,6 +7,7 @@ import {
   isBlank,
   isDrawnAlike,
   roomAround,
+  without,
 } from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Picture } from './png.ts';
@@ -341,6 +342,29 @@ export function roomBetween(before: View, after: View): (change: Change) => numb
   };
 }
 
+/**
+ * Leaves out what only got a few rows more or less by rounding, but has another change next to it.
+ * What is in that change is told already, so the rest has to be drawn as before.
+ */
+function settled(changes: Change[], before: View, after: View, proofs: readonly Proof[]): Change[] {
+  const mayBeNothing = (change: Change) => {
+    const grown = Math.abs(change.after.height - change.before.height);
+    return grown > 0 && grown <= mostGrown;
+  };
+  const others = changes.filter((change) => !mayBeNothing(change));
+  if (proofs.length === 0 || others.length === 0 || others.length === changes.length) {
+    return changes;
+  }
+  const rest = (view: View, side: 'before' | 'after'): View => {
+    const places = others.map((change) => change[side]);
+    return { ...view, picture: without(view.picture, places) };
+  };
+  const [one, other] = [rest(before, 'before'), rest(after, 'after')];
+  const pairs = pairElements(before.elements, after.elements);
+  const isNothing = provenFilter(one, other, pairs, proofs);
+  return changes.filter((change) => !mayBeNothing(change) || !isNothing(change));
+}
+
 /** What the elements of two pages, and pictures in which shifts are undone, tell a comparison. */
 export function helpFrom(before: View, after: View, proofs: readonly Proof[]): Help {
   const pairs = pairElements(before.elements, after.elements);
@@ -350,5 +374,6 @@ export function helpFrom(before: View, after: View, proofs: readonly Proof[]): H
     hints: hintsFrom(pairs),
     isMisplaced: misplaced(pairs),
     isNothing: provenFilter(before, after, pairs, proofs),
+    settle: (changes) => settled(changes, before, after, proofs),
   };
 }

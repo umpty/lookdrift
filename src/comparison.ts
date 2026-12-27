@@ -1,7 +1,6 @@
 import { type Change, compare, isBlank, isRoomOnly, roomAround, without } from './compare.ts';
 import {
   helpFrom,
-  isOneRow,
   nudgesTo,
   type Proof,
   pairElements,
@@ -231,26 +230,6 @@ function isOwnRoom(
 }
 
 /**
- * Leaves out the rows that only came or went by rounding, but have another change next to them. What
- * is in that change is told already, so the rest has to be drawn as before.
- */
-function withoutRows(changes: Change[], old: View, now: View, proofs: readonly Proof[]): Change[] {
-  const others = changes.filter((change) => !isOneRow(change));
-  if (others.length === 0 || others.length === changes.length) {
-    return changes;
-  }
-  const rest = (view: View, side: 'before' | 'after'): View => ({
-    ...view,
-    picture: without(
-      view.picture,
-      others.map((change) => change[side]),
-    ),
-  });
-  const { isNothing } = helpFrom(rest(old, 'before'), rest(now, 'after'), proofs);
-  return changes.filter((change) => !isOneRow(change) || !isNothing(change));
-}
-
-/**
  * Compares two takes of a page. When they differ, each side that can be looked at again is, and
  * what differs from itself is taken out: it says nothing about the change. When one side looked
  * once like the other, there is no change at all.
@@ -299,9 +278,7 @@ export async function comparePage(
     const isAlike = old.pictures.some((left) => now.pictures.some((right) => isSame(left, right)));
     const help = { ...helpFrom(...views, now.proofs), hasHiddenCause };
     const found = isAlike ? [] : compare(steadyBefore, steadyAfter, help);
-    const told = withoutRows(found, ...views, now.proofs).filter(
-      (change) => !isOwnRoom(change, old, now, between),
-    );
+    const told = found.filter((change) => !isOwnRoom(change, old, now, between));
     const restless = [
       ...old.areas.map((rect) => ({ before: rect })),
       ...now.areas.map((rect) => ({ after: rect })),

@@ -38,6 +38,8 @@ export interface Help {
   /** Where the page itself ends in both pictures. What is below it was hidden in parts that scroll. */
   readonly ends?: readonly [number, number];
   readonly endings?: readonly [End, End];
+  /** Looks once more at all changes together, before those that are close are put together. */
+  readonly settle?: (changes: Change[]) => Change[];
   /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
   readonly hasHiddenCause?: boolean;
 }
@@ -686,7 +688,9 @@ function explain(a: Part, b: Part, depth: number): Change[] {
 /** Puts together what is close, and what is less close when there is much of it. */
 function join(changes: Change[]): Change[] {
   let joined = joinWithin(changes, joinGap, (one, other) => one.kind === other.kind);
-  for (let gap = joinGap * 2; gap <= widestGap && joined.length > fewChanges; gap *= 2) {
+  let few = fewChanges;
+  for (let gap = joinGap * 2; gap <= widestGap && joined.length > few; gap *= 2) {
+    few *= 2;
     const mixed = gap > mixedGap;
     joined = joinWithin(joined, gap, (one, other) => mixed || one.kind === other.kind);
   }
@@ -846,7 +850,8 @@ export function compare(before: Picture, after: Picture, help?: Help): Change[] 
   const real = all.flatMap((some, at) =>
     isCaused ? some.filter((change) => !isLeftOver(change, parts[at] ?? parts[0])) : some,
   );
-  const changes = join(real).map((change) => tighten(change, before, after));
+  const settled = help?.settle?.(real) ?? real;
+  const changes = join(settled).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({
       x: width,
