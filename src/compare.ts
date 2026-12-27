@@ -774,6 +774,46 @@ function isLast({ before, after }: Change, one: Part, other: Part): boolean {
   return isEnd(before, one) && isEnd(after, other);
 }
 
+/**
+ * The rows of a change after which nothing follows on both sides, without the empty ones that are
+ * told with them: there nothing tells where something begins. Undefined when something follows.
+ */
+export function rowsAtEnd(
+  change: Change,
+  one: { readonly picture: Picture; readonly rows: number },
+  other: { readonly picture: Picture; readonly rows: number },
+): number | undefined {
+  const page = ({ picture, rows }: typeof one): Part => ({
+    picture,
+    rect: { x: 0, y: 0, width: picture.width, height: rows },
+  });
+  const [a, b] = [page(one), page(other)];
+  if (!isLast(change, a, b)) {
+    return undefined;
+  }
+  const { before, after } = change;
+  const differs = (row: number) => {
+    const [y, v] = [before.y + row, after.y + row];
+    if (y >= one.rows || v >= other.rows) {
+      return true;
+    }
+    for (let x = 0; x < before.width; x++) {
+      if (step(pixel(a, before.x + x, y), pixel(b, after.x + x, v)) > 0) {
+        return true;
+      }
+    }
+    return false;
+  };
+  let [from, until] = [0, Math.max(before.height, after.height)];
+  while (from < until && !differs(from)) {
+    from++;
+  }
+  while (from < until && !differs(until - 1)) {
+    until--;
+  }
+  return until - from;
+}
+
 /** Where the empty room at the end of a page begins, and the colour it has. */
 function endOf(part: Part): { readonly row: number; readonly colour: number } {
   const { width, height } = part.rect;

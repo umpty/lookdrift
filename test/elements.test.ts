@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Change, compare } from '../src/compare.ts';
 import { helpFrom, nudgesTo } from '../src/elements.ts';
+import { withHidden } from '../src/hidden.ts';
 import type { Box } from '../src/inpage.ts';
 import type { Rect } from '../src/rect.ts';
 import { Canvas } from './drawing.ts';
@@ -114,6 +115,43 @@ test('takes more than a few rows for a change', () => {
   assert.ok(!isNothing(rows, { after: all(5.4), undone: drawn() }));
 });
 
+test('takes a row that is cut off otherwise at the end of a page for rounding, and nothing more', () => {
+  const page = (down: number, rows: number) => {
+    const canvas = new Canvas(100, 120).fill({ x: 0, y: 0, width: 100, height: down }, 0xff2244cc);
+    canvas.text(5, 12 + down, 60, 0);
+    return canvas
+      .text(5, 40 + down, 60, 1)
+      .fill({ x: 0, y: 40 + down + rows, width: 100, height: 80 }, 0xffffffff);
+  };
+  const list: Box = [0, 30, 100, 10.4, 'ul', 2];
+  const told = (undone: Canvas) => {
+    const view = { page: 120, end: 'window' as const };
+    const before = { ...view, picture: page(0, 0), elements: [top, list] };
+    const elements = [moved(top, 20.4), moved(list, 20.4)];
+    const after = { ...view, picture: page(20, 1), elements };
+    const proof = { ...before, picture: undone, still: [] };
+    const help = helpFrom(before, after, [proof]);
+    return compare(before.picture, after.picture, help).map(({ after: { y } }) => y);
+  };
+  assert.deepEqual(told(page(0, 0)), [0]);
+  assert.equal(told(page(0, 1)).length, 2);
+});
+
+test('takes a single pixel for rounding too when its element is drawn as before', () => {
+  const list: Box = [0, 10, 100, 100, 'ul', 1];
+  const dot = { x: 2, y: 47, width: 1, height: 1 };
+  const page = (colour: number) => new Canvas(100, 120).fill(dot, colour);
+  const view = { page: 120, end: 'content' as const, elements: [list], still: [] };
+  const [before, after] = [0xffd6d6d6, 0xffdcdcdc].map((value) => ({
+    ...view,
+    picture: page(value),
+  }));
+  assert.ok(before && after);
+  const change: Change = { kind: 'changed', before: dot, after: dot };
+  assert.ok(helpFrom(before, after, [before]).isNothing(change));
+  assert.ok(!helpFrom(before, after, [after]).isNothing(change));
+});
+
 test('tells what came in a box of a fixed height, and not what it pushed down', () => {
   const page = (down: number) => {
     const canvas = new Canvas(900, 800);
@@ -131,6 +169,21 @@ test('tells what came in a box of a fixed height, and not what it pushed down', 
   const help = helpFrom(before, after, []);
   const kinds = compare(before.picture, after.picture, help).map(({ kind }) => kind);
   assert.deepEqual(kinds, ['space']);
+});
+
+test('tells no row that came as a part of what is drawn in another way', () => {
+  const view = { page: 120, end: 'content' as const };
+  const before = { ...view, picture: drawn(), elements: old };
+  const after = { ...view, page: 130, picture: new Canvas(100, 130), elements: all(5.4) };
+  const dot = { x: 20, y: 50, width: 3, height: 3 };
+  const undone = { ...before, picture: drawn().fill(dot, 0xff2244cc), still: [] };
+  const beside: Change = {
+    kind: 'space',
+    before: { x: 0, y: 54, width: 100, height: 0 },
+    after: { x: 0, y: 59, width: 100, height: 1 },
+  };
+  const kinds = withHidden(before, after, [undone], [beside], []).map(({ kind }) => kind);
+  assert.deepEqual(kinds, ['changed']);
 });
 
 test('undoes the shifts that most elements have', () => {

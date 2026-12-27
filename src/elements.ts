@@ -7,6 +7,7 @@ import {
   isBlank,
   isDrawnAlike,
   roomAround,
+  rowsAtEnd,
   without,
 } from './compare.ts';
 import type { Box } from './inpage.ts';
@@ -275,18 +276,27 @@ function provenFilter(
   }));
   return (change) => {
     const grown = Math.abs(change.after.height - change.before.height);
-    if (views.length === 0 || grown > mostGrown || change.before.width !== change.after.width) {
+    if (views.length === 0 || change.before.width !== change.after.width) {
       return false;
     }
-    // Rows that came or went, and empty room, are told by what is above and below them.
+    const ends = [
+      { picture: before, rows: page },
+      { picture: after, rows: pageAfter },
+    ] as const;
+    if (grown > mostGrown && (rowsAtEnd(change, ...ends) ?? grown) > mostGrown) {
+      return false;
+    }
+    const isPage = change.before.y + change.before.height <= page;
+    const others = isPage ? inPage : hidden;
+    const edges = neighbours(others, change.after);
+    // Rows that came or went, and empty room, are told by what is above and below them. A single
+    // pixel has one colour too, and is not always between two elements.
     const isRow =
       change.kind === 'space' ||
       change.before.height * change.after.height === 0 ||
-      isBlank(before, change.before);
-    const isPage = change.before.y + change.before.height <= page;
-    const others = isPage ? inPage : hidden;
+      (edges.length > 0 && isBlank(before, change.before));
     const around = isRow
-      ? neighbours(others, change.after)
+      ? edges
       : deciding(others, change.after).map((box): Edge => ({ box, end: 0 }));
     const moved = around.map((edge) => movedBy(edge, pairs));
     const down = movedAlike(moved);

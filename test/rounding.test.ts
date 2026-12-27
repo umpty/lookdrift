@@ -47,6 +47,15 @@ test('shows a banner alone, also when what follows moves by part of a pixel', as
   }
 });
 
+test('shows a banner alone on a page with a menu that waits beside the window', async (t) => {
+  const menu =
+    '<nav style="position: fixed; left: -200px; top: 0; bottom: 0; width: 200px">Menu</nav>';
+  const [before, after] = [{ body: menu + body() }, { body: menu + banner + body() }];
+  for (const { browser, found } of await differences(before, after, t)) {
+    assert.deepEqual(found, ['added div.banner'], `${browser}`);
+  }
+});
+
 /** One change for each of these words, and a part of what has to be said about it. */
 const changes: Record<string, [string, string]> = {
   birch: ['<p class="birch">bircn</p>', 'p.birch'],

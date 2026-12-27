@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { symlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { readdir, symlink, writeFile } from 'node:fs/promises';
+import { get, request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { listPages, serve } from '../src/serve.ts';
@@ -118,4 +118,29 @@ test('lists what links in a folder lead to, once and only inside it', async (t) 
   await symlink(outside, join(directory, 'other'));
   await symlink('nowhere', join(directory, 'gone.html'));
   assert.deepEqual(await listPages(directory), ['/', '/home.html', '/v2/']);
+});
+
+test('closes a file when nobody waits for the rest of it', async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('nothing tells there which files are open');
+    return;
+  }
+  const directory = await folder(t, { 'large.png': 'x'.repeat(30_000_000) });
+  const server = await serve(directory, '/');
+  t.after(() => server.close());
+  const opened = async () => (await readdir('/dev/fd')).length;
+  const before = await opened();
+  for (let visit = 0; visit < 20; visit++) {
+    await new Promise<void>((resolve, reject) => {
+      get(new URL('large.png', server.address), (response) => {
+        response.once('data', () => response.destroy());
+        response.once('close', resolve);
+      }).on('error', reject);
+    });
+  }
+  // The other end of a connection hears a moment later that it was closed.
+  for (let wait = 0; wait < 100 && (await opened()) > before + 2; wait++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok((await opened()) <= before + 2, `${before} before and ${await opened()} after`);
 });

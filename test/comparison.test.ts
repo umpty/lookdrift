@@ -123,3 +123,10 @@ test('tells a pixel of room that rounding hides', async () => {
   const all = side(() => lines([10, 71.4, 111.3, 151.3]), 1);
   assert.equal((await changes(same, all)).changes.length, 1);
 });
+
+test('tells nothing that rounding hides when one side looked once like the other', async () => {
+  const same = side(() => lines([10, 40.4, 80.3, 120.3]), 1);
+  const first = lines([10, 70.5, 111.4, 151.4]);
+  const other = side((visit) => (visit === 0 ? first : lines([10, 40.4, 80.3, 120.3])), 1);
+  assert.deepEqual((await changes(same, other)).changes, []);
+});

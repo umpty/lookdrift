@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 
 const types: Record<string, string> = {
   '.avif': 'image/avif',
@@ -56,9 +57,8 @@ async function isFolder(folder: string, path: string): Promise<boolean> {
 function send(response: ServerResponse, status: number, file: string): void {
   const type = types[extname(file).toLowerCase()] ?? 'application/octet-stream';
   response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
-  createReadStream(file)
-    .on('error', () => response.destroy())
-    .pipe(response);
+  // With `pipe` the file would stay open when a browser breaks off what it asked for.
+  pipeline(createReadStream(file), response, () => undefined);
 }
 
 /** Serves a folder on this machine only, under `base`, until it is closed. */
