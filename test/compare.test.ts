@@ -235,6 +235,8 @@ test('takes for room what is beside rows that are not compared, but no words', (
   const edge = page().fill({ x: 20, y: 10, width: 3, height: 2 }, black);
   assert.ok(isRoomOnly(change, edge, other));
   assert.ok(!isRoomOnly(change, page().text(20, 10, 60, 1), other));
+  const bar = page().fill({ x: 20, y: 25, width: 50, height: 9 }, black);
+  assert.ok(!isRoomOnly(change, bar, other));
   assert.ok(!isRoomOnly(change, edge, page()));
   const gone = { ...change, after: { ...rect, height: 0 } };
   assert.ok(!isRoomOnly(gone, edge, page()));

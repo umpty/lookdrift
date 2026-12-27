@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Change, compare } from '../src/compare.ts';
-import { helpFrom, nudgesTo } from '../src/elements.ts';
+import { type Change, compare, without } from '../src/compare.ts';
+import { helpFrom, nudgesTo, onlyMoved } from '../src/elements.ts';
 import { withHidden } from '../src/hidden.ts';
 import type { Box } from '../src/inpage.ts';
 import type { Rect } from '../src/rect.ts';
@@ -207,6 +207,40 @@ test('tells what differs above the row from where a page that is moved back is a
 
 test('tells what came by another way than the page was moved back', () => {
   assert.ok(belowBanner(drawn(), -23).length > 1);
+});
+
+test('takes for moved only what moved as far, inside a page that is drawn as before', () => {
+  const view = { page: 120, end: 'content' as const, elements: [] };
+  const before = { ...view, picture: drawn(160) };
+  const after = { ...view, page: 140, picture: new Canvas(100, 180) };
+  const undone = { ...before, by: -20, still: [] };
+  const at = (y: number, height: number, down: number, taller = 0): Change => ({
+    kind: 'changed',
+    before: { x: 5, y, width: 50, height },
+    after: { x: 5, y: y + down, width: 50, height: height + taller },
+  });
+  const isMoved = onlyMoved(before, after, [undone]);
+  assert.ok(isMoved(at(50, 10, 20)));
+  assert.ok(!isMoved(at(50, 10, 20, 30)));
+  assert.ok(!isMoved(at(50, 10, 0)));
+  assert.ok(!isMoved(at(130, 10, 20)));
+  assert.ok(!onlyMoved(before, after, [{ ...undone, page: 121 }])(at(50, 10, 20)));
+  const spot = { x: 80, y: 100, width: 5, height: 5 };
+  const spotted = { ...undone, picture: drawn(160).fill(spot, 0xff2244cc) };
+  assert.ok(!onlyMoved(before, after, [spotted])(at(50, 10, 20)));
+  const masked = { ...after, picture: without(after.picture, [{ ...spot, y: 120 }]) };
+  assert.ok(onlyMoved(before, masked, [spotted])(at(50, 10, 20)));
+});
+
+test('tells no room by the places of elements when all is drawn as before', () => {
+  const view = { page: 120, end: 'content' as const };
+  const before = { ...view, picture: drawn(), elements: old };
+  const elements = [moved(top, 20.4), moved(middle, 20.4), moved(bottom, 21.4)];
+  const after = { ...view, page: 140, picture: new Canvas(100, 140), elements };
+  const room = (picture: Canvas) =>
+    withHidden(before, after, [{ ...before, picture, by: -20.4, still: [] }], [], []).length;
+  assert.equal(room(drawn()), 0);
+  assert.ok(room(drawn().fill({ x: 0, y: 118, width: 9, height: 2 }, 0xff2244cc)) > 0);
 });
 
 test('tells no row that came as a part of what is drawn in another way', () => {
