@@ -47,7 +47,14 @@ function isNothing(change: Change, { after, undone, still = [], rest = 0 }: Move
     end: 'content' as const,
   };
   const elements = old.map((box) => moved(box, rest));
-  const proof = undone && { ...before, picture: undone, elements, page: undone.height, still };
+  const proof = undone && {
+    ...before,
+    picture: undone,
+    elements,
+    page: undone.height,
+    by: 0,
+    still,
+  };
   return helpFrom(before, now, proof ? [proof] : []).isNothing(change);
 }
 
@@ -129,7 +136,7 @@ test('takes a row that is cut off otherwise at the end of a page for rounding, a
     const before = { ...view, picture: page(0, 0), elements: [top, list] };
     const elements = [moved(top, 20.4), moved(list, 20.4)];
     const after = { ...view, picture: page(20, 1), elements };
-    const proof = { ...before, picture: undone, still: [] };
+    const proof = { ...before, picture: undone, by: 0, still: [] };
     const help = helpFrom(before, after, [proof]);
     return compare(before.picture, after.picture, help).map(({ after: { y } }) => y);
   };
@@ -141,7 +148,7 @@ test('takes a single pixel for rounding too when its element is drawn as before'
   const list: Box = [0, 10, 100, 100, 'ul', 1];
   const dot = { x: 2, y: 47, width: 1, height: 1 };
   const page = (colour: number) => new Canvas(100, 120).fill(dot, colour);
-  const view = { page: 120, end: 'content' as const, elements: [list], still: [] };
+  const view = { page: 120, end: 'content' as const, elements: [list], by: 0, still: [] };
   const [before, after] = [0xffd6d6d6, 0xffdcdcdc].map((value) => ({
     ...view,
     picture: page(value),
@@ -171,12 +178,43 @@ test('tells what came in a box of a fixed height, and not what it pushed down', 
   assert.deepEqual(kinds, ['space']);
 });
 
+/** The changes from a page to one with 20 rows more at its top, by what the page shows when it is moved back. */
+function belowBanner(undone: Canvas, by = -20): string[] {
+  const view = { page: 120, end: 'window' as const, elements: [] };
+  const before = { ...view, picture: drawn() };
+  const picture = new Canvas(100, 120).fill({ x: 0, y: 0, width: 100, height: 20 }, 0xff2244cc);
+  for (const [at, y] of [32, 62, 92].entries()) {
+    picture.text(5, y, 60, at);
+  }
+  // The same words with an edge that is smoothed in another way.
+  const after = {
+    ...view,
+    picture: picture.fill({ x: 64, y: 66, width: 2, height: 2 }, 0xff808080),
+  };
+  const help = helpFrom(before, after, [{ ...before, picture: undone, by, still: [] }]);
+  return compare(before.picture, after.picture, help).map(({ after: { y } }) => `${y}`);
+}
+
+test('takes all for moved from where a page that is moved back is as it was', () => {
+  assert.deepEqual(belowBanner(drawn()), ['0']);
+});
+
+test('tells what differs above the row from where a page that is moved back is as it was', () => {
+  assert.ok(
+    belowBanner(drawn().fill({ x: 90, y: 60, width: 3, height: 3 }, 0xff2244cc)).length > 1,
+  );
+});
+
+test('tells what came by another way than the page was moved back', () => {
+  assert.ok(belowBanner(drawn(), -23).length > 1);
+});
+
 test('tells no row that came as a part of what is drawn in another way', () => {
   const view = { page: 120, end: 'content' as const };
   const before = { ...view, picture: drawn(), elements: old };
   const after = { ...view, page: 130, picture: new Canvas(100, 130), elements: all(5.4) };
   const dot = { x: 20, y: 50, width: 3, height: 3 };
-  const undone = { ...before, picture: drawn().fill(dot, 0xff2244cc), still: [] };
+  const undone = { ...before, picture: drawn().fill(dot, 0xff2244cc), by: 0, still: [] };
   const beside: Change = {
     kind: 'space',
     before: { x: 0, y: 54, width: 100, height: 0 },

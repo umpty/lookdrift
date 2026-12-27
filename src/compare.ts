@@ -240,6 +240,8 @@ export function isBlank(picture: Picture, rect: Rect): boolean {
 }
 
 const mostRuns = 8;
+/** The rows and columns around something that changes by itself that are not compared either. */
+const margin = 2;
 
 /**
  * The rows of a part, with those that are alike together. Rows that are not compared at all are left
@@ -285,7 +287,11 @@ export function isRoomOnly({ before, after }: Change, one: Picture, other: Pictu
     return false;
   }
   if (from.length === 0 || to.length === 0) {
-    return from.length + to.length <= 1;
+    // Where the other side is not compared, neither is what is right at the edge of that on this one.
+    const [picture, rect, left] = to.length === 0 ? [one, before, after] : [other, after, before];
+    const inner = { ...rect, y: rect.y + margin, height: Math.max(0, rect.height - 2 * margin) };
+    const isRoom = left.height > 0 && (runsOf({ picture, rect: inner })?.length ?? 2) <= 1;
+    return from.length + to.length <= 1 || isRoom;
   }
   const isSame = from.length === to.length;
   const uneven = from.filter(({ count }, at) => count !== to[at]?.count);
@@ -913,7 +919,7 @@ export function without(picture: Picture, areas: readonly Rect[]): Picture {
   const { width, height } = picture;
   const pixels = picture.pixels.slice();
   for (const one of areas) {
-    const { x, y, width: across, height: down } = grow(one, 2, width, height);
+    const { x, y, width: across, height: down } = grow(one, margin, width, height);
     for (let row = y; row < y + down; row++) {
       pixels.fill(ignored, row * width + x, row * width + x + across);
     }

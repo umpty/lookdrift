@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Change, compare, type End, without } from '../src/compare.ts';
+import { type Change, compare, type End, isRoomOnly, without } from '../src/compare.ts';
 import type { Rect } from '../src/rect.ts';
 import { black, Canvas } from './drawing.ts';
 
@@ -224,4 +224,18 @@ test('leaves out what was pushed over the edge where a picture is cut off', () =
     return compare(page(0), page(60), { ...help, endings: [end, end] }).length;
   };
   assert.deepEqual([count('content'), count('cut')], [2, 1]);
+});
+
+test('takes for room what is beside rows that are not compared, but no words', () => {
+  const yellow = 0xff00ddff;
+  const rect = { x: 0, y: 10, width: 100, height: 40 };
+  const page = () => new Canvas(100, 100, yellow);
+  const other = without(page(), [{ ...rect, height: 60 }]);
+  const change = { kind: 'changed', before: rect, after: { ...rect, height: 60 } } as const;
+  const edge = page().fill({ x: 20, y: 10, width: 3, height: 2 }, black);
+  assert.ok(isRoomOnly(change, edge, other));
+  assert.ok(!isRoomOnly(change, page().text(20, 10, 60, 1), other));
+  assert.ok(!isRoomOnly(change, edge, page()));
+  const gone = { ...change, after: { ...rect, height: 0 } };
+  assert.ok(!isRoomOnly(gone, edge, page()));
 });

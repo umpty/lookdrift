@@ -65,10 +65,16 @@ async function changed(before: string, after: string): Promise<string[][]> {
   );
 }
 
+/** The first letters of a font that Firefox draws on Windows are smoothed in another way. */
+async function warmUp(site: string): Promise<void> {
+  await lookdrift(['compare', '--browsers', 'firefox', ...looks, site, site]);
+}
+
 const expected = Object.keys(changes).map((name) => `changed ${name}`);
 
 test('finds small changes on a page that moves, and nothing else', async (t) => {
   const before = await moving(t, old ?? '');
+  await warmUp(before);
   for (const found of await changed(before, await moving(t, now ?? '', 40))) {
     assert.deepEqual(found, [...expected].sort());
   }
@@ -99,8 +105,7 @@ test('finds a pixel of room in a frame, whatever part of a pixel it moves by', a
     return folder(t, { 'index.html': page((height > 0 ? banner : '') + body, style) });
   };
   const before = await make(4);
-  // The first letters of a font that Firefox draws on Windows are smoothed in another way.
-  await lookdrift(['compare', ...looks, before, before]);
+  await warmUp(before);
   for (const height of [50.2, 50.4, 50.6, 50.8]) {
     const args = ['compare', '--json', ...looks, before, await make(5, height)];
     for (const { browser, changes: found } of results((await lookdrift(args)).out)) {

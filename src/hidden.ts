@@ -1,5 +1,5 @@
 import { type Change, differences, isDrawnAlike, roomAround } from './compare.ts';
-import { cutLower, isOneRow, type Proof, pairElements, type View } from './elements.ts';
+import { cutLower, isOneRow, onlyMoved, type Proof, pairElements, type View } from './elements.ts';
 import type { Box } from './inpage.ts';
 import { near, type Rect } from './rect.ts';
 
@@ -183,5 +183,6 @@ export function withHidden(
   };
   const kept = told.filter((change) => !isOneRow(change) || !isPartOf(change));
   const all = [...kept, ...drawn];
-  return [...all, ...apart(moved, [...restless, ...all])];
+  const isMoved = onlyMoved(before, after, proofs);
+  return [...all, ...apart(moved, [...restless, ...all]).filter((change) => !isMoved(change))];
 }

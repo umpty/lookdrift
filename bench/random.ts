@@ -164,8 +164,10 @@ p, ul, div, section { margin: ${chance.length(0, 14)}px 0 } canvas { display: bl
     const own = move === 'banner' ? height : new Chance(seed + visit * 7919).length(20, 200);
     const name = move === 'banner' ? 'banner' : 'advert';
     const isThere = move === 'advert' || isAfter;
+    // An advertisement has the same word and another number each time.
+    const words = move === 'banner' ? '' : `Buy ${1000 + ((visit * 7919 + seed) % 9000)}`;
     return isThere
-      ? `<div class="${name}" style="margin: 0; height: ${own}px; background: #fd0"></div>`
+      ? `<div class="${name}" style="margin: 0; height: ${own}px; background: #fd0">${words}</div>`
       : '';
   };
   return {

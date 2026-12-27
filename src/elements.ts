@@ -1,6 +1,7 @@
 import { align } from './align.ts';
 import {
   type Change,
+  differences,
   type End,
   type Help,
   type Hint,
@@ -28,6 +29,8 @@ const mostNudges = 6;
 const farthest = 400;
 /** By how many rows rounding can make a change higher, where something is cut off. */
 const mostGrown = 4;
+/** How far a row can be from where it would be without rounding, when two things were rounded. */
+const uneven = 2;
 
 function rectOf([x, y, width, height]: Box): Rect {
   return { x, y, width, height };
@@ -193,6 +196,8 @@ export interface View {
 
 /** A picture of the new page after it was moved. */
 export interface Proof extends View {
+  /** How far down it was moved. */
+  readonly by: number;
   /** Where the things were that did not go along. A change there is not proven to be nothing. */
   readonly still: readonly Rect[];
 }
@@ -253,6 +258,40 @@ export function cutLower(
 }
 
 /**
+ * When a page that was moved back is drawn exactly as before from some row to its end, then all that
+ * moved as far and differs below that row only moved. What did not go along would be in that picture,
+ * and what came itself begins where nothing moved yet.
+ */
+export function onlyMoved({ picture, page }: View, after: View, proofs: readonly Proof[]) {
+  const places = proofs
+    .filter((proof) => proof.page === page && Math.abs(proof.by) > uneven)
+    .map(({ picture: now, by }) => {
+      let from: number | undefined;
+      const start = () => {
+        if (from === undefined) {
+          const all = { x: 0, y: 0, width: picture.width, height: page };
+          const known = cutLower(now, all, 0, after.picture, -by);
+          const others = known ? differences(picture, known, page) : [all];
+          from = Math.max(0, ...others.map(({ y, height }) => y + height));
+        }
+        return from;
+      };
+      return { down: -by, start };
+    });
+  return ({ before, after: { y, height } }: Change): boolean => {
+    const top = y - before.y;
+    const bottom = top + height - before.height;
+    return places.some(
+      ({ down, start }) =>
+        Math.abs(top - down) <= uneven &&
+        Math.abs(bottom - down) <= uneven &&
+        before.y + before.height <= page &&
+        before.y >= start(),
+    );
+  };
+}
+
+/**
  * When something above grows by part of a pixel, all that follows is drawn a pixel higher or lower
  * here and there, and browsers smooth edges in another way when something moved at all. This tells
  * which changes are only that, by looking at pictures in which the shift is undone:
@@ -260,11 +299,14 @@ export function cutLower(
  * holds for what the list of elements does not see.
  */
 function provenFilter(
-  { picture: before, elements: boxesBefore, page }: View,
-  { picture: after, elements: boxesAfter, page: pageAfter }: View,
+  old: View,
+  other: View,
   pairs: ReadonlyMap<Box, Box>,
   proofs: readonly Proof[],
 ): (change: Change) => boolean {
+  const { picture: before, elements: boxesBefore, page } = old;
+  const { picture: after, elements: boxesAfter, page: pageAfter } = other;
+  const isMoved = onlyMoved(old, other, proofs);
   const known = boxesAfter.filter((box) => pairs.has(box));
   // What was hidden in a part that scrolls is not next to the end of the page.
   const inPage = known.filter(([, y]) => y < pageAfter);
@@ -275,6 +317,9 @@ function provenFilter(
     places: new Map([...pairElements(boxesBefore, elements)].map(([now, old]) => [old, now])),
   }));
   return (change) => {
+    if (isMoved(change)) {
+      return true;
+    }
     const grown = Math.abs(change.after.height - change.before.height);
     if (views.length === 0 || change.before.width !== change.after.width) {
       return false;

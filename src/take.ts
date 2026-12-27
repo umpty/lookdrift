@@ -22,6 +22,8 @@ export interface Nudged {
   readonly elements: readonly inpage.Box[];
   readonly page: number;
   readonly end: End;
+  /** How far down it was moved. */
+  readonly by: number;
   /** Where the things are that did not go along, as `[x, y, width, height]`. */
   readonly still: readonly (readonly [number, number, number, number])[];
 }
@@ -499,7 +501,7 @@ async function portray(
     await within(frameTime, page.evaluate(inpage.frame));
     const file = (await steadyPictures(page, look)).slice(-1);
     const moved = await complete(page, look, time, file);
-    nudged.push(...moved.files.map((one) => ({ ...moved, still, file: one })));
+    nudged.push(...moved.files.map((one) => ({ ...moved, by, still, file: one })));
   }
   return { ...shot, address, isPartial, links, notes, nudged };
 }
