@@ -82,7 +82,7 @@ On a site that is not on this machine it keeps to `robots.txt`, also to its `Cra
 - The program scrolls through the page first, so that everything that waits for that has loaded, and waits for fonts and images.
 - Advertisements and visitor counters are not loaded, and the cookie notices of known services are hidden. `--show-notices` shows them.
 - When two pictures still differ, both sides are taken again, up to three times, and up to six when something changed right beside a part that changes by itself. Such a part is taken out.
-- What moved by part of a pixel is drawn a little different. The page is then moved back and taken once more, and only what is drawn exactly as before is not a change.
+- What moved is drawn a little different, with edges and rows of a pixel somewhere else. The page is then moved back and taken once more, and only what is drawn exactly as before is not a change.
 
 There is no tolerance to set. One pixel counts, and a colour counts from a step of 3 out of 255, or of 1 where half of an area of 8 by 8 pixels has it.
 

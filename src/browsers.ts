@@ -2,6 +2,12 @@ import type { Browser } from 'playwright-core';
 import { variable } from './credentials.ts';
 import type { BrowserName } from './settings.ts';
 
+const chromiumSettings = [
+  '--blink-settings=imageAnimationPolicy=2',
+  // Whether letters are smoothed for the colours of a screen depends on what is behind them, and
+  // changes when a page moves.
+  '--disable-lcd-text',
+];
 const firefoxSettings = {
   'image.animation_mode': 'none',
   // All windows of Firefox share one history, so a link would change after another page was taken.
@@ -51,7 +57,7 @@ export class Browsers {
         handleSIGINT: false,
         handleSIGTERM: false,
         handleSIGHUP: false,
-        ...(name === 'chromium' && { args: ['--blink-settings=imageAnimationPolicy=2'] }),
+        ...(name === 'chromium' && { args: chromiumSettings }),
         ...(name === 'firefox' && { firefoxUserPrefs: firefoxSettings }),
       });
     try {

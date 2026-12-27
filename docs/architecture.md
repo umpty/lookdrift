@@ -15,7 +15,7 @@ lookdrift is a program that runs once and ends. It reads a folder, or asks a sit
 | `pages.ts`, `robots.ts`, `sitemap.ts`, `address.ts`, `ask.ts` | Finding the pages, and leaving out what is not ours to visit | Nothing |
 | `browsers.ts`, `take.ts`, `areas.ts`, `inpage.ts`, `cache.ts`, `noise.ts`, `gif.ts`, `card.ts` | One picture of one page that holds still | Playwright |
 | `side.ts`, `snapshot.ts` | The two kinds of things that can be compared behind one interface | Taking, comparing |
-| `png.ts`, `align.ts`, `compare.ts`, `rect.ts`, `elements.ts`, `naming.ts` | The difference between two pictures, and its name. No files, no browser | Nothing |
+| `png.ts`, `align.ts`, `compare.ts`, `rect.ts`, `elements.ts`, `hidden.ts`, `naming.ts` | The difference between two pictures, and its name. No files, no browser | Nothing |
 | `comparison.ts`, `session.ts`, `taking.ts` | Looking again when something differs, and working through the pages | Sides, comparing |
 | `summary.ts`, `text.ts`, `report.ts` | Putting equal changes together, and showing them as text and as a page | Results |
 
@@ -47,8 +47,9 @@ Each scheme is always taken. Whether a site has a dark look cannot be known from
 1. Equal files are equal pictures.
 2. Otherwise rows are aligned the way a comparison of texts aligns lines. What is left between equal rows is split into columns where there is empty room, or aligned by column, and so on. Of all explanations the one with the smallest area wins. The elements that both pages have tell where to look for repeated rows.
 3. When something is left, both sides are taken again with nothing kept: a folder once, a site two or three times. What differs between two takes of one side is left out on that side, and named. When a take of the one side equals a take of the other, there is no change. A change that touches such a part gets up to three more looks and is then told, because what always was the same on both sides does not change by itself. Only empty room is taken for part of it, as long as both sides had that height at some time.
-4. When something moved, browsers draw it a little different: rows of a pixel come and go, and edges are smoothed in another way. The places of the elements tell how far things moved. The page is moved back by that amount after its picture was taken, for the six most frequent shifts, and taken again. A change that is not in that picture, in which the thing is where it was, is only drawn in another way. This is a proof and not a guess, so it also holds for what the list of elements does not see, such as a closed shadow tree or a drawing.
-5. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
+4. When something moved, browsers draw it a little different: rows of a pixel come and go, and edges are smoothed in another way. The places of the elements tell how far things moved. The page is moved back by that amount after its picture was taken, for the six most frequent shifts, and taken again. A change that is not in that picture, in which the thing is where it was, is only drawn in another way. This is a proof and not a guess, so it also holds for what the list of elements does not see, such as a drawing or a frame. Where something did not go along when the page was moved, such as a bar that is fixed to the window, nothing is proven.
+5. The same pictures show what rounding hides: when a page moved by 37.6 pixels, a line that moved by 38.4 is drawn as far down as the rest. What is drawn in another way with its shift undone, and elements next to each other of which one moved a pixel more, are changes too, unless another change is right there.
+6. Each change gets the name of the smallest element around it. Equal names are one difference on many pages.
 
 ## Threats
 
