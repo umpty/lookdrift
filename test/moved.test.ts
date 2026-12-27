@@ -99,6 +99,8 @@ test('finds a pixel of room in a frame, whatever part of a pixel it moves by', a
     return folder(t, { 'index.html': page((height > 0 ? banner : '') + body, style) });
   };
   const before = await make(4);
+  // The first letters of a font that Firefox draws on Windows are smoothed in another way.
+  await lookdrift(['compare', ...looks, before, before]);
   for (const height of [50.2, 50.4, 50.6, 50.8]) {
     const args = ['compare', '--json', ...looks, before, await make(5, height)];
     for (const { browser, changes: found } of results((await lookdrift(args)).out)) {
