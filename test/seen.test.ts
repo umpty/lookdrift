@@ -340,37 +340,21 @@ test('does not call a page equal that is empty on both sides', async (t) => {
 });
 
 test('does not take one page for another when a link was visited', async (t) => {
-  const links = (last: string) =>
-    ['One', 'Two', 'Three', last]
-      .map((name) => `<a href="/${name.toLowerCase()}.html">${name}</a>`)
-      .join(' ');
-  const make = (last: string) => {
-    const names = ['index', 'one', 'two', 'three', last.toLowerCase()];
-    return folder(
-      t,
-      Object.fromEntries(
-        names.map((name) => [`${name}.html`, page(`${links(last)} <p>${name}</p>`)]),
-      ),
-    );
+  const names = ['index', 'one', 'two', 'three', 'blog'];
+  const links = names.map((name) => `<a href="/${name}.html">${name}</a>`).join(' ');
+  const pages = new Map(names.map((name) => [`/${name}.html`, page(`${links} <p>${name}</p>`)]));
+  const listener: RequestListener = ({ url = '' }, response) => {
+    const text = pages.get(url === '/' ? '/index.html' : url);
+    html(response, text ?? 'None', text === undefined ? 404 : 200);
   };
   const looks = ['--browsers', 'firefox', '--widths', '390,800', '--schemes', 'light'];
-  const blog = await make('Blog');
-  const [before, after] = [await serveTwice(t, blog), await serveTwice(t, blog)];
+  const [before, after] = [await site(t, listener), await site(t, listener)];
   const same = await lookdrift(['compare', ...looks, '--jobs', '2', before, after]);
   assert.deepEqual([same.status, same.err], [0, '']);
   const snapshot = join(await temporary(t), 'before');
   const taken = await lookdrift(['take', ...looks, '--jobs', '2', before, snapshot]);
   assert.deepEqual([taken.status, taken.err], [0, '']);
 });
-
-/** A folder as a site that is running, which is looked at more often than a folder. */
-async function serveTwice(t: Parameters<typeof site>[0], directory: string): Promise<string> {
-  return site(t, async ({ url = '' }, response) => {
-    const name = url === '/' ? '/index.html' : url;
-    const text = await readFile(join(directory, name), 'utf8').catch(() => undefined);
-    html(response, text ?? 'None', text === undefined ? 404 : 200);
-  });
-}
 
 const isLinux = process.platform === 'linux';
 
