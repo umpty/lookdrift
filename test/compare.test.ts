@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Change, compare, without } from '../src/compare.ts';
+import { type Change, compare, type End, isRoomOnly, without } from '../src/compare.ts';
 import type { Rect } from '../src/rect.ts';
 import { black, Canvas } from './drawing.ts';
 
@@ -89,6 +89,35 @@ test('shows a change below something that moved', () => {
   ]);
 });
 
+test('shows what moved a little beside something that grew', () => {
+  const page = (grown: number, down: number, right: number) => {
+    const canvas = new Canvas(1000, 700 + grown);
+    canvas.fill({ x: 20, y: 20, width: 400, height: 200 + grown }, 0xff2244cc);
+    canvas.text(600, 40, 300, 5);
+    canvas.fill({ x: 600 + right, y: 100 + down, width: 40, height: 40 }, black);
+    canvas.text(600, 200 + down, 300, 6);
+    canvas.text(20, 400 + grown, 900, 7);
+    return canvas;
+  };
+  assert.equal(compare(page(0, 0, 0), page(50, 0, 0)).length, 1);
+  assert.equal(compare(page(0, 0, 0), page(50, 1, 0)).length, 2);
+  assert.equal(compare(page(0, 0, 0), page(50, 0, 1)).length, 2);
+});
+
+test('shows a little room below something that came, on both sides of a gap', () => {
+  const page = (grown: number, down: number) => {
+    const canvas = new Canvas(1000, 700 + grown + down);
+    canvas.fill({ x: 20, y: 0, width: 960, height: grown }, 0xff2244cc);
+    canvas.text(20, 40 + grown, 300, 5);
+    canvas.text(600, 40 + grown, 300, 6);
+    canvas.text(20, 200 + grown + down, 300, 7);
+    canvas.text(600, 200 + grown + down, 300, 8);
+    return canvas;
+  };
+  const kinds = compare(page(0, 0), page(50, 1)).map(({ kind }) => kind);
+  assert.deepEqual(kinds.sort(), ['added', 'space']);
+});
+
 test('shows an item that came in a row, and not the ones that made room', () => {
   const bar = (seeds: number[]) => {
     const canvas = draw();
@@ -165,4 +194,52 @@ test('does not leave out a consequence when its cause is not told', () => {
   const help = { hints: [], isNothing: () => true };
   assert.equal(compare(draw(), after, help).length, 1);
   assert.equal(compare(draw(), after, { ...help, hasHiddenCause: true }).length, 0);
+});
+
+test('leaves out room at the end only where a page has to fill its window', () => {
+  const page = (end: number, colour: number) => {
+    const canvas = new Canvas(600, 700 + end);
+    canvas.text(20, 40, 300, 5, colour);
+    return canvas.text(20, 600, 300, 6);
+  };
+  const [before, after] = [page(0, black), page(30, 0xff0000ff)];
+  const help = { hints: [], isNothing: () => false, hasHiddenCause: true };
+  const count = (endings: [End, End]) => compare(before, after, { ...help, endings }).length;
+  assert.equal(count(['content', 'content']), 2);
+  assert.equal(count(['window', 'content']), 2);
+  assert.equal(count(['content', 'window']), 1);
+});
+
+test('leaves out what was pushed over the edge where a picture is cut off', () => {
+  const page = (down: number) => {
+    const canvas = new Canvas(600, 700);
+    canvas.fill({ x: 0, y: 0, width: 600, height: down }, 0xff2244cc);
+    for (let line = 0; line < 40; line++) {
+      canvas.text(20, 20 + down + line * 30, 300, line);
+    }
+    return canvas;
+  };
+  const help = { hints: [], isNothing: () => false };
+  const count = (end: End) => {
+    return compare(page(0), page(60), { ...help, endings: [end, end] }).length;
+  };
+  assert.deepEqual([count('content'), count('cut')], [2, 1]);
+});
+
+test('takes for room what is beside rows that are not compared, but no words', () => {
+  const yellow = 0xff00ddff;
+  const rect = { x: 0, y: 10, width: 100, height: 40 };
+  const page = () => new Canvas(100, 100, yellow);
+  const other = without(page(), [{ ...rect, height: 60 }]);
+  const change = { kind: 'changed', before: rect, after: { ...rect, height: 60 } } as const;
+  const edge = page().fill({ x: 20, y: 10, width: 3, height: 2 }, black);
+  assert.ok(isRoomOnly(change, edge, other));
+  assert.ok(!isRoomOnly(change, page().text(20, 10, 60, 1), other));
+  const bar = page().fill({ x: 20, y: 25, width: 50, height: 9 }, black);
+  assert.ok(!isRoomOnly(change, bar, other));
+  assert.ok(!isRoomOnly(change, edge, page()));
+  const gone = { ...change, after: { ...rect, height: 0 } };
+  assert.ok(!isRoomOnly(gone, edge, page()));
+  assert.ok(isRoomOnly(gone, edge, other));
+  assert.ok(!isRoomOnly(gone, bar, other));
 });

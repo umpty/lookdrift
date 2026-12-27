@@ -4,7 +4,7 @@ import type { RequestListener } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { lookdrift, page, quick, site, temporary } from './site.ts';
+import { alias, lookdrift, page, quick, site, temporary } from './site.ts';
 
 const password = 'p4ss-wörd';
 const ticket = 'tick3t';
@@ -85,7 +85,7 @@ test('opens a protected site, and tells its credentials to nobody else', async (
 
 test('says that a protected site did not let it in', async (t) => {
   const address = await site(t, guarded('Text', 'http://localhost:1/', []));
-  const { status, err } = await lookdrift(['compare', ...quick, address, address]);
+  const { status, err } = await lookdrift(['compare', ...quick, address, alias(address)]);
   assert.equal(status, 3);
   assert.match(err, /not compared, the site answers with status 401: \//);
 });

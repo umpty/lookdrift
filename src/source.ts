@@ -9,6 +9,7 @@ import { listPages, type Server, serve } from './serve.ts';
 import type { Settings } from './settings.ts';
 import { LiveSide } from './side.ts';
 import { isSnapshot, Snapshot } from './snapshot.ts';
+import type { Veil } from './veil.ts';
 
 /** The site cannot be used. */
 export class SiteError extends Error {}
@@ -77,17 +78,24 @@ export async function goLive(
     readonly shared: Shared;
     readonly keyring: Keyring;
     readonly leftOut: LeftOut;
+    readonly veil: Veil;
+    readonly hasOtherNames: boolean;
   },
 ): Promise<Live> {
-  const { browsers, settings, shared, keyring, leftOut } = context;
+  const { browsers, settings, shared, keyring, leftOut, veil, hasOtherNames } = context;
   if (source.kind === 'folder') {
     const paths = await listPages(source.name);
     if (paths.length === 0) {
       throw new UsageError(`${visible(source.name)} holds no HTML files`);
     }
     const server = await serve(source.name, shared.base);
-    const place = { browsers, settings, site: server.address, robots: everything };
-    const side = new LiveSide({ ...place, credentials: undefined, isFolder: true });
+    const place = { browsers, settings, veil, site: server.address, robots: everything };
+    const side = new LiveSide({
+      ...place,
+      credentials: undefined,
+      isFolder: true,
+      hasOtherNames: true,
+    });
     const found = { paths, follow: false, robots: everything };
     return { side, site: server.address, found, server };
   }
@@ -112,7 +120,9 @@ export async function goLive(
     site,
     robots: found.robots,
     credentials,
+    veil,
     isFolder: false,
+    hasOtherNames,
   });
   return { side, site, found, server: undefined };
 }

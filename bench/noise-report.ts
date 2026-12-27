@@ -8,9 +8,11 @@ interface Entry {
   readonly browser: string;
   readonly width: number;
   readonly changes: number;
+  /** The changes that are not the banner. */
+  readonly beside: number;
+  readonly banner: number;
   readonly unsteady: number;
   readonly changed: boolean;
-  readonly area: number;
   readonly reason: string;
 }
 
@@ -42,19 +44,33 @@ for (const text of new Set(
 )) {
   print(`- not compared: ${text}`);
 }
-print('\n| Change | Made | Found | Missed on a page that holds still | Median of the area shown |');
-print('|---|---|---|---|---|');
-for (const kind of mutations) {
-  const made = entries.filter(
-    (entry) => entry.test === kind && entry.kind === 'compared' && entry.changed,
-  );
-  const found = made.filter(({ changes }) => changes > 0);
-  const missed = made.filter((entry) => entry.changes === 0 && entry.unsteady === 0);
-  const areas = found.map(({ area }) => area).sort((one, other) => one - other);
-  print(
-    `| ${kind} | ${made.length} | ${found.length} | ${missed.length} | ${areas[areas.length >> 1]} |`,
-  );
-  for (const entry of missed) {
-    print(`<!-- missed ${kind}: ${place(entry)} -->`);
+print(
+  '\n| Change | Below a banner | Made | Found | Missed on a page that holds still | Other places |',
+);
+print('|---|---|---|---|---|---|');
+for (const moves of [false, true]) {
+  for (const kind of mutations) {
+    const made = entries.filter(
+      (entry) =>
+        entry.test === kind &&
+        entry.kind === 'compared' &&
+        entry.changed &&
+        entry.banner > 0 === moves,
+    );
+    if (made.length === 0) {
+      continue;
+    }
+    const found = made.filter(({ beside }) => beside > 0);
+    const missed = made.filter((entry) => entry.beside === 0 && entry.unsteady === 0);
+    // One place is the change itself.
+    const others = made.map(({ beside }) => Math.max(0, beside - (kind === 'none' ? 0 : 1)));
+    const more = others.filter((count) => count > 0).length;
+    const holds = kind === 'none' ? '' : missed.length;
+    print(
+      `| ${kind} | ${moves ? 'yes' : 'no'} | ${made.length} | ${found.length} | ${holds} | ${more} |`,
+    );
+    for (const entry of kind === 'none' ? found : missed) {
+      print(`<!-- ${kind} ${moves}: ${place(entry)} ${entry.beside} -->`);
+    }
   }
 }

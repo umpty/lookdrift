@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { cleanEnvironment } from './browsers.ts';
 import type { BrowserName } from './settings.ts';
 
 const stackLine = /^\s+at \S/;
@@ -16,6 +17,7 @@ export async function setup(
   const own = dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
   const args = ['install', '--only-shell', ...(system ? ['--with-deps'] : []), ...browsers];
   const child = spawn(process.execPath, [join(own, 'cli.js'), ...args], {
+    env: cleanEnvironment(),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   for (const stream of [child.stdout, child.stderr]) {

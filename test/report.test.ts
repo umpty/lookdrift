@@ -12,6 +12,7 @@ import { decodePng } from '../src/png.ts';
 import { Report, ReportError } from '../src/report.ts';
 import type { Result } from '../src/session.ts';
 import { Summary } from '../src/summary.ts';
+import { Veil } from '../src/veil.ts';
 import { Canvas } from './drawing.ts';
 import { temporary } from './site.ts';
 
@@ -29,11 +30,23 @@ function result(path: string, element: string, colour = 0xff0000ff): Result {
   const change: Change = { kind: 'changed', before: rect, after: rect };
   const pictures = { before, after };
   const changes = [{ ...change, element }];
-  return { path, look, outcome: { kind: 'compared', changes, unsteady: 0, notes: [], pictures } };
+  return {
+    path,
+    look,
+    outcome: {
+      kind: 'compared',
+      changes,
+      unsteady: 0,
+      restless: [],
+      notes: [],
+      isPartial: false,
+      pictures,
+    },
+  };
 }
 
 async function write(file: string, results: readonly Result[]): Promise<string> {
-  const [summary, report] = [new Summary(), new Report()];
+  const [summary, report] = [new Summary(), new Report(new Veil())];
   for (const one of results) {
     summary.add(one);
     report.add(one);

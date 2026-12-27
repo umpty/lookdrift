@@ -1,18 +1,13 @@
 /// <reference lib="dom" />
 
-export const mutations = ['pixel', 'colour', 'icon', 'wrap', 'shift'] as const;
+export const mutations = ['none', 'pixel', 'colour', 'icon', 'wrap', 'shift'] as const;
 export type Mutation = (typeof mutations)[number];
 
-export interface Mark {
-  readonly name: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Makes one small change to a page, at the same moment and place each time. Leaves behind where it was. */
-export function mutate(kind: Mutation): void {
+/**
+ * Makes one small change to a page, at the same moment and place each time, below a banner when that
+ * has a height. Leaves behind whether it did.
+ */
+export function mutate({ kind, banner }: { kind: Mutation; banner: number }): void {
   if (window !== window.top) {
     return;
   }
@@ -43,7 +38,7 @@ export function mutate(kind: Mutation): void {
     const icons = visible('svg, img', 10, 64);
     let moved = true;
     const target = middle(kind === 'icon' ? icons : texts);
-    if (target) {
+    if (target && kind !== 'none') {
       if (kind === 'pixel') {
         const dot = document.createElement('div');
         const { left, top } = target.getBoundingClientRect();
@@ -70,7 +65,13 @@ export function mutate(kind: Mutation): void {
         moved = Math.round(target.getBoundingClientRect().height - height) === 1;
       }
     }
+    if (banner > 0) {
+      const room = document.createElement('div');
+      room.className = 'lookdrift-banner';
+      room.style.cssText = `height:${banner}px;background:#fd0`;
+      document.body.prepend(room);
+    }
     window.scrollTo({ top: 0, behavior: 'instant' });
-    Object.assign(window, { mutated: target !== undefined && moved });
+    Object.assign(window, { mutated: kind === 'none' || (target !== undefined && moved) });
   }, 9000);
 }

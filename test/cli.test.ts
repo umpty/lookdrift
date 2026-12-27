@@ -153,3 +153,22 @@ test('says how far it is on a terminal, and leaves nothing of that', async (t) =
   const clear = '\r\u001b[K';
   assert.equal(shown, `${clear}looking for pages${clear}0 of 1 page${clear}`);
 });
+
+test('says what went wrong when nobody expected it, and not that there are differences', async (t) => {
+  const directory = await folder(t, { 'index.html': page('Text') });
+  let errors = '';
+  const status = await run(['compare', ...quick, directory, directory], {
+    out: { write: () => undefined },
+    err: { write: (text) => (errors += text) },
+    get environment(): Record<string, string> {
+      return Object.defineProperty({}, 'LOOKDRIFT_CREDENTIALS', {
+        get: () => {
+          throw new Error('broken');
+        },
+      });
+    },
+    cleanup: new Set(),
+  });
+  assert.equal(status, 3);
+  assert.match(errors, /^lookdrift: unexpected: Error: broken\n/);
+});

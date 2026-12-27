@@ -11,6 +11,7 @@ import { setup } from './setup.ts';
 import { SnapshotError } from './snapshot.ts';
 import { SiteError } from './source.ts';
 import { takeCommand } from './take-command.ts';
+import { type Stream, Veil } from './veil.ts';
 import { exitCodes, ProgressLine, type World } from './work.ts';
 
 function version(): string {
@@ -19,9 +20,20 @@ function version(): string {
   return known ? String(manifest.version) : '';
 }
 
+/** What the program is started with. */
+export interface Given {
+  readonly out: Stream;
+  readonly err: Stream;
+  readonly environment: World['environment'];
+  readonly cleanup: World['cleanup'];
+}
+
 /** Runs the program and returns its exit code. */
-export async function run(args: string[], world: World): Promise<number> {
-  const { out, err, cleanup } = world;
+export async function run(args: string[], given: Given): Promise<number> {
+  const { environment, cleanup } = given;
+  const veil = new Veil();
+  const [out, err] = [veil.over(given.out), veil.over(given.err)];
+  const world: World = { out, err, veil, environment, cleanup };
   try {
     return await execute(parseCommand(args), world);
   } catch (error) {
@@ -45,7 +57,9 @@ export async function run(args: string[], world: World): Promise<number> {
       err.write(`lookdrift: a picture cannot be read: ${error.message}\n`);
       return exitCodes.unfinished;
     }
-    throw error;
+    // Exit code 1 would say that there are differences.
+    err.write(`lookdrift: unexpected: ${error instanceof Error ? error.stack : String(error)}\n`);
+    return exitCodes.unfinished;
   } finally {
     await Promise.allSettled([...cleanup].map((clean) => clean()));
     cleanup.clear();

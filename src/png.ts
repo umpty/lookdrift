@@ -144,8 +144,18 @@ function chunk(kind: string, data: Buffer): Buffer {
   return whole;
 }
 
+/** Whether a file shows a single colour. A file that is large for its picture is not read for that. */
+export function isEmpty(file: Buffer): boolean {
+  const pixels = file.length < 24 ? 0 : file.readUInt32BE(16) * file.readUInt32BE(20);
+  if (pixels === 0 || file.length > 5000 + pixels / 100) {
+    return false;
+  }
+  const { pixels: values } = decodePng(file);
+  return values.every((value) => value === values[0]);
+}
+
 /** Writes a picture as an RGB PNG file. */
-export function encodePng({ width, height, pixels }: Picture): Buffer {
+export function encodePng({ width, height, pixels }: Picture, level = 9): Buffer {
   const stride = width * 3 + 1;
   const raw = Buffer.alloc(stride * height);
   for (let row = 0; row < height; row++) {
@@ -167,7 +177,7 @@ export function encodePng({ width, height, pixels }: Picture): Buffer {
   return Buffer.concat([
     signature,
     chunk('IHDR', header),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IDAT', deflateSync(raw, { level })),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }

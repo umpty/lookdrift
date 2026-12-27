@@ -15,9 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,7 +27,7 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: make setup browsers
-      - run: node bench/noise.ts "$PART/10" chromium,firefox,webkit "noise-$PART.jsonl"
+      - run: node bench/noise.ts "$PART/17" chromium,firefox,webkit "noise-$PART.jsonl"
         env:
           PART: ${{ matrix.part }}
       - if: ${{ !cancelled() }}
@@ -35,6 +35,30 @@ jobs:
         with:
           name: noise-${{ matrix.part }}
           path: noise-*.jsonl
+  random:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: make setup browsers
+      - run: node bench/random.ts "$PART" 144 "random-$PART.jsonl"
+        env:
+          PART: ${{ matrix.part }}
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: random-${{ matrix.part }}
+          path: random-*.jsonl
   speed:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,7 +74,7 @@ jobs:
       - run: node bench/speed.ts | tee -a "$GITHUB_STEP_SUMMARY"
   report:
     if: ${{ !cancelled() }}
-    needs: measure
+    needs: [measure, random]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -65,3 +89,4 @@ jobs:
         with:
           merge-multiple: true
       - run: node bench/noise-report.ts ./noise-*.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: node bench/random-report.ts ./random-*.jsonl | tee -a "$GITHUB_STEP_SUMMARY"

@@ -12,6 +12,14 @@ export interface Change {
   readonly after: Rect;
 }
 
+export const ends = ['content', 'window', 'cut'] as const;
+
+/**
+ * Why a picture of a page ends where it does: with its content, as high as the window, where room can
+ * be left over, or cut off because it is too long.
+ */
+export type End = (typeof ends)[number];
+
 /** A row where the same thing begins in both pictures. */
 export interface Hint {
   readonly x: number;
@@ -25,6 +33,13 @@ export interface Help {
   readonly hints: readonly Hint[];
   /** Whether a change is a consequence that is not worth telling. */
   readonly isNothing: (change: Change) => boolean;
+  /** Whether a change shows something that is known to have gone to another place. */
+  readonly isMisplaced?: (change: Change) => boolean;
+  /** Where the page itself ends in both pictures. What is below it was hidden in parts that scroll. */
+  readonly ends?: readonly [number, number];
+  readonly endings?: readonly [End, End];
+  /** Looks once more at all changes together, before those that are close are put together. */
+  readonly settle?: (changes: Change[]) => Change[];
   /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
   readonly hasHiddenCause?: boolean;
 }
@@ -36,13 +51,15 @@ const joinGap = 12;
 const widestGap = 200;
 const fewChanges = 12;
 const mixedGap = 90;
-const clear = 3;
+/** From where on one pixel counts. */
+export const clear = 3;
 const faintCells = (cell * cell) / 2;
 const narrowestGutter = 8;
 const flimsy = 2;
 const deepest = 7;
 const perChange = 200;
 const perNothing = 20;
+const perMisplaced = 50;
 const smallShare = 0.1;
 
 interface Part {
@@ -56,7 +73,7 @@ function pixel({ picture, rect }: Part, x: number, y: number): number {
 }
 
 /** The largest step in one of the three colours, or 0 when one of the pixels is not compared. */
-function step(one: number, other: number): number {
+export function step(one: number, other: number): number {
   if (one === other || one === ignored || other === ignored) {
     return 0;
   }
@@ -183,6 +200,7 @@ function gaps(runs: Run[], before: number, after: number): [number, number, numb
   return found;
 }
 
+/** Whether a part has one colour. What is not compared can have any. */
 function isPlain(part: Part): boolean {
   const { width, height } = part.rect;
   let first = ignored;
@@ -198,6 +216,121 @@ function isPlain(part: Part): boolean {
     }
   }
   return true;
+}
+
+/** Adds the rows of a part to one row when they are all alike, such as those of an empty box. */
+function isOneRowDeep(part: Part, row: Uint32Array): boolean {
+  const { width, height } = part.rect;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const value = pixel(part, x, y);
+      if (value !== ignored) {
+        row[x] ||= value;
+        if (value !== row[x]) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+/** Whether there is nothing in a part of a picture. */
+export function isBlank(picture: Picture, rect: Rect): boolean {
+  return isPlain({ picture, rect });
+}
+
+const mostRuns = 8;
+/** The rows and columns around something that changes by itself that are not compared either. */
+const margin = 2;
+
+/**
+ * The rows of a part, with those that are alike together. Rows that are not compared at all are left
+ * out. Undefined when there are many different ones.
+ */
+function runsOf(part: Part): { readonly row: Uint32Array; count: number }[] | undefined {
+  const { width, height } = part.rect;
+  const runs: { readonly row: Uint32Array; count: number }[] = [];
+  for (let y = 0; y < height; y++) {
+    const row = Uint32Array.from({ length: width }, (_, x) => pixel(part, x, y));
+    const last = runs.at(-1);
+    if (row.every((value) => value === ignored)) {
+      continue;
+    }
+    if (last && isAlike(last.row, row)) {
+      row.forEach((value, x) => {
+        last.row[x] ||= value;
+      });
+      last.count++;
+    } else if (runs.length === mostRuns) {
+      return undefined;
+    } else {
+      runs.push({ row, count: 1 });
+    }
+  }
+  return runs;
+}
+
+function isAlike(one: Uint32Array, other: Uint32Array): boolean {
+  return one.every((value, x) => {
+    return value === other[x] || value === ignored || other[x] === ignored;
+  });
+}
+
+/** Whether a change is about nothing but the height of one thing that is the same in all its rows. */
+export function isRoomOnly({ before, after }: Change, one: Picture, other: Picture): boolean {
+  if (before.width !== after.width || before.height === after.height) {
+    return false;
+  }
+  const from = runsOf({ picture: one, rect: before });
+  const to = runsOf({ picture: other, rect: after });
+  if (!from || !to) {
+    return false;
+  }
+  if (from.length === 0 || to.length === 0) {
+    // Where the other side is not compared, neither is what is right at the edge of that on this one.
+    const isAfter = to.length === 0;
+    const [picture, rect] = isAfter ? [one, before] : [other, after];
+    const [missing, left] = isAfter ? [other, after] : [one, before];
+    const isBeside = [left.y - 1, left.y + left.height].some(
+      (y) =>
+        y >= 0 &&
+        y < missing.height &&
+        isIgnored({ picture: missing, rect: { ...left, y, height: 1 } }),
+    );
+    const inner = { ...rect, y: rect.y + margin, height: Math.max(0, rect.height - 2 * margin) };
+    const isRoom =
+      (left.height > 0 || isBeside) && (runsOf({ picture, rect: inner })?.length ?? 2) <= 1;
+    return from.length + to.length <= 1 || isRoom;
+  }
+  const isSame = from.length === to.length;
+  const uneven = from.filter(({ count }, at) => count !== to[at]?.count);
+  return (
+    isSame &&
+    uneven.length <= 1 &&
+    from.every(({ row }, at) => {
+      const now = to[at]?.row;
+      return now !== undefined && isAlike(row, now);
+    })
+  );
+}
+
+/**
+ * All the rows around a place that are like the ones next to it. Rows that come or go there can be
+ * told at any of them.
+ */
+export function roomAround(picture: Picture, rect: Rect): Rect {
+  const row = (y: number): Part => ({ picture, rect: { ...rect, y, height: 1 } });
+  let [top, bottom] = [rect.y, rect.y + rect.height];
+  const above = new Uint32Array(rect.width);
+  while (top > 0 && isOneRowDeep(row(top - 1), above)) {
+    top--;
+  }
+  const below = new Uint32Array(rect.width);
+  while (bottom < picture.height && isOneRowDeep(row(bottom), below)) {
+    bottom++;
+  }
+  return { ...rect, y: top, height: bottom - top };
 }
 
 function isIgnored(part: Part): boolean {
@@ -329,21 +462,29 @@ function byLines(a: Part, b: Part, axis: Axis, depth: number): Change[][] {
       !ways.slice(0, index).some((other) => isDeepStrictEqual(runs, other))
     );
   });
-  return useful.map((runs) =>
-    gaps(runs, before.length, after.length).flatMap(([from, length, to, size]) =>
-      axis === 'rows'
-        ? explain(
-            cut(a, 0, from, a.rect.width, length),
-            cut(b, 0, to, b.rect.width, size),
-            depth + 1,
-          )
-        : explain(
-            cut(a, from, 0, length, a.rect.height),
-            cut(b, to, 0, size, b.rect.height),
-            depth + 1,
-          ),
-    ),
-  );
+  return useful.map((runs) => {
+    // Room that goes after the same amount came is a consequence, such as that above a fixed footer.
+    let owed = 0;
+    return gaps(runs, before.length, after.length).flatMap(([from, length, to, size]) => {
+      const found =
+        axis === 'rows'
+          ? explain(
+              cut(a, 0, from, a.rect.width, length),
+              cut(b, 0, to, b.rect.width, size),
+              depth + 1,
+            )
+          : explain(
+              cut(a, from, 0, length, a.rect.height),
+              cut(b, to, 0, size, b.rect.height),
+              depth + 1,
+            );
+      const isReturn = owed !== 0 && size - length === -owed;
+      owed = isReturn ? 0 : owed + size - length;
+      return isReturn && axis === 'rows' && found.every(({ kind }) => kind === 'space')
+        ? []
+        : found;
+    });
+  });
 }
 
 /** Splits next to each other what has empty room between it in both pictures. */
@@ -389,21 +530,29 @@ function withoutReturns(changes: Change[]): Change[] {
 
 /**
  * When one of the parts next to each other grows, the others get room below them. That room is a
- * consequence and is left out.
+ * consequence and is left out. Only the last room of a part can be one.
  */
 function withoutEchoes(parts: Change[][], grown: number): Change[] {
   const real = parts.map(withoutReturns);
   if (grown === 0) {
     return real.flat();
   }
-  const explained = real.some((changes) => changes.some(({ kind }) => kind !== 'space'));
-  const rooms = real.filter((changes) => changes.every(({ kind }) => kind === 'space'));
-  const first = explained
-    ? undefined
-    : rooms
-        .filter((changes) => changes.length > 0)
-        .sort((one, other) => (one[0]?.after.y ?? 0) - (other[0]?.after.y ?? 0))[0];
-  return real.filter((changes) => !rooms.includes(changes) || changes === first).flat();
+  const growthOf = ({ before, after }: Change) => after.height - before.height;
+  const echoes = real.map((changes) => {
+    const last = [...changes].sort((one, other) => other.after.y - one.after.y)[0];
+    return last?.kind === 'space' && growthOf(last) !== 0 ? last : undefined;
+  });
+  // Without a part that grew on its own, one of them is no echo: the smallest, and then the first.
+  const isExplained = real.some((changes, at) => changes.length > 0 && !echoes[at]);
+  const [first] = echoes
+    .filter((echo) => echo !== undefined)
+    .sort(
+      (one, other) =>
+        Math.abs(growthOf(one)) - Math.abs(growthOf(other)) || one.after.y - other.after.y,
+    );
+  return real.flatMap((changes, at) =>
+    changes.filter((change) => change !== echoes[at] || (!isExplained && change === first)),
+  );
 }
 
 function cost(changes: Change[], help: Help | undefined): number {
@@ -413,7 +562,8 @@ function cost(changes: Change[], help: Help | undefined): number {
     if (help?.isNothing(change)) {
       sum += perNothing;
     } else {
-      sum += perChange + (kind === 'space' ? 0 : area(before) + area(after));
+      const size = kind === 'space' ? 0 : area(before) + area(after);
+      sum += perChange + size * (help?.isMisplaced?.(change) ? perMisplaced : 1);
     }
   }
   return sum;
@@ -432,15 +582,20 @@ function cheapest(options: Change[][], help: Help | undefined): Change[] {
 }
 
 /** Remembers the answers of a help, because the same change is part of many explanations. */
-function once({ hints, isNothing }: Pick<Help, 'hints' | 'isNothing'>): Help {
-  const known = new WeakMap<Change, boolean>();
-  return {
-    hints,
-    isNothing: (change) => {
-      const answer = known.get(change) ?? isNothing(change);
+function once({ hints, isNothing, isMisplaced, hasHiddenCause = false }: Help): Help {
+  const remember = (ask: (change: Change) => boolean) => {
+    const known = new WeakMap<Change, boolean>();
+    return (change: Change) => {
+      const answer = known.get(change) ?? ask(change);
       known.set(change, answer);
       return answer;
-    },
+    };
+  };
+  return {
+    hints,
+    hasHiddenCause,
+    isNothing: remember(isNothing),
+    ...(isMisplaced && { isMisplaced: remember(isMisplaced) }),
   };
 }
 
@@ -495,6 +650,20 @@ function nearlyEven(a: Part, b: Part, depth: number): Change[][] {
   ];
 }
 
+/** Where the first rows of two pictures of the same width differ. */
+export function differences(one: Picture, other: Picture, rows: number): Rect[] {
+  const rect = { x: 0, y: 0, width: Math.min(one.width, other.width), height: rows };
+  return boxes({ picture: one, rect }, { picture: other, rect }).map(({ before }) => before);
+}
+
+/** Whether a part of a picture is drawn like another picture of that size. */
+export function isDrawnAlike(picture: Picture, rect: Rect, other: Picture): boolean {
+  const { width, height } = other;
+  return (
+    boxes({ picture, rect }, { picture: other, rect: { x: 0, y: 0, width, height } }).length === 0
+  );
+}
+
 /** The smallest set of changes that turns the one part into the other. */
 function explain(a: Part, b: Part, depth: number): Change[] {
   const all = whole(a, b);
@@ -506,7 +675,9 @@ function explain(a: Part, b: Part, depth: number): Change[] {
   const options = [all];
   if (sameWidth && sameHeight) {
     const found = boxes(a, b);
-    if (cost(found, a.help) <= smallShare * cost(all, undefined) + perChange) {
+    const isSmall = cost(found, undefined) <= smallShare * cost(all, undefined) + perChange;
+    // Rows that moved within a page of the same height differ little, and are not what changed.
+    if (isSmall && !found.some((change) => a.help?.isMisplaced?.(change))) {
       return depth < deepest ? bands(found).flatMap((band) => sideways(a, b, band)) : found;
     }
     options.push(found);
@@ -533,7 +704,9 @@ function explain(a: Part, b: Part, depth: number): Change[] {
 /** Puts together what is close, and what is less close when there is much of it. */
 function join(changes: Change[]): Change[] {
   let joined = joinWithin(changes, joinGap, (one, other) => one.kind === other.kind);
-  for (let gap = joinGap * 2; gap <= widestGap && joined.length > fewChanges; gap *= 2) {
+  let few = fewChanges;
+  for (let gap = joinGap * 2; gap <= widestGap && joined.length > few; gap *= 2) {
+    few *= 2;
     const mixed = gap > mixedGap;
     joined = joinWithin(joined, gap, (one, other) => mixed || one.kind === other.kind);
   }
@@ -608,14 +781,93 @@ function tighten(change: Change, before: Picture, after: Picture): Change {
     : { kind: 'changed', before: narrow(change.before), after: narrow(change.after) };
 }
 
-/** Whether a change is empty room and nothing comes after it: a window that a page does not fill. */
-function isRoomBelow({ kind, before, after }: Change, one: Picture, other: Picture): boolean {
-  const isLast = (rect: Rect, picture: Picture) => {
+/** Whether nothing comes after a change on both sides. */
+function isLast({ before, after }: Change, one: Part, other: Part): boolean {
+  const isEnd = (rect: Rect, { picture, rect: page }: Part) => {
     const y = rect.y + rect.height;
-    const below = { x: 0, y, width: picture.width, height: picture.height - y };
-    return isPlain({ picture, rect: below });
+    return isPlain({ picture, rect: { ...page, y, height: page.y + page.height - y } });
   };
-  return kind === 'space' && isLast(before, one) && isLast(after, other);
+  return isEnd(before, one) && isEnd(after, other);
+}
+
+/**
+ * The rows of a change after which nothing follows on both sides, without the empty ones that are
+ * told with them: there nothing tells where something begins. Undefined when something follows.
+ */
+export function rowsAtEnd(
+  change: Change,
+  one: { readonly picture: Picture; readonly rows: number },
+  other: { readonly picture: Picture; readonly rows: number },
+): number | undefined {
+  const page = ({ picture, rows }: typeof one): Part => ({
+    picture,
+    rect: { x: 0, y: 0, width: picture.width, height: rows },
+  });
+  const [a, b] = [page(one), page(other)];
+  if (!isLast(change, a, b)) {
+    return undefined;
+  }
+  const { before, after } = change;
+  const differs = (row: number) => {
+    const [y, v] = [before.y + row, after.y + row];
+    if (y >= one.rows || v >= other.rows) {
+      return true;
+    }
+    for (let x = 0; x < before.width; x++) {
+      if (step(pixel(a, before.x + x, y), pixel(b, after.x + x, v)) > 0) {
+        return true;
+      }
+    }
+    return false;
+  };
+  let [from, until] = [0, Math.max(before.height, after.height)];
+  while (from < until && !differs(from)) {
+    from++;
+  }
+  while (from < until && !differs(until - 1)) {
+    until--;
+  }
+  return until - from;
+}
+
+/** Where the empty room at the end of a page begins, and the colour it has. */
+function endOf(part: Part): { readonly row: number; readonly colour: number } {
+  const { width, height } = part.rect;
+  const colour = width > 0 && height > 0 ? pixel(part, 0, height - 1) : ignored;
+  let row = height;
+  const isEmpty = (y: number) => {
+    for (let x = 0; x < width; x++) {
+      if (pixel(part, x, y) !== colour) {
+        return false;
+      }
+    }
+    return true;
+  };
+  while (colour !== ignored && row > 0 && isEmpty(row - 1)) {
+    row--;
+  }
+  return { row, colour };
+}
+
+/**
+ * Compares two pages, and also without the empty room at their end: it often only fills the window
+ * and gets smaller when the page grows.
+ */
+function explainPage(a: Part, b: Part): Change[] {
+  const all = explain(a, b, 0);
+  const [one, other] = [endOf(a), endOf(b)];
+  const [roomBefore, roomAfter] = [a.rect.height - one.row, b.rect.height - other.row];
+  if (one.colour !== other.colour || roomBefore === roomAfter) {
+    return all;
+  }
+  const { width } = a.rect;
+  const content = explain(cut(a, 0, 0, width, one.row), cut(b, 0, 0, width, other.row), 0);
+  const room = explain(
+    cut(a, 0, one.row, width, roomBefore),
+    cut(b, 0, other.row, width, roomAfter),
+    deepest,
+  );
+  return cost(content, a.help) + perNothing < cost(all, a.help) ? [...content, ...room] : all;
 }
 
 /**
@@ -624,19 +876,38 @@ function isRoomBelow({ kind, before, after }: Change, one: Picture, other: Pictu
  */
 export function compare(before: Picture, after: Picture, help?: Help): Change[] {
   const width = Math.min(before.width, after.width);
-  const left = (picture: Picture): Part => ({
+  const asked = help && once(help);
+  const [endBefore, endAfter] = help?.ends ?? [before.height, after.height];
+  const part = (picture: Picture, y: number, end: number): Part => ({
     picture,
-    rect: { x: 0, y: 0, width, height: picture.height },
-    ...(help && { help: once(help) }),
+    rect: { x: 0, y, width, height: end - y },
+    ...(asked && { help: asked }),
   });
-  const found = replaced(explain(left(before), left(after), 0), before, after);
-  const told = help ? found.filter((change) => !help.isNothing(change)) : found;
-  const real = told.length > 0 || help?.hasHiddenCause ? told : found;
-  const last = real.at(-1);
-  if (last && real.length > 1 && isRoomBelow(last, before, after)) {
-    real.pop();
-  }
-  const changes = join(real).map((change) => tighten(change, before, after));
+  const parts = [
+    [part(before, 0, endBefore), part(after, 0, endAfter)],
+    [part(before, endBefore, before.height), part(after, endAfter, after.height)],
+  ] as const;
+  const found = parts.map(([a, b]) => replaced(explainPage(a, b), before, after));
+  const told = found.map((some) => some.filter((change) => !asked?.isNothing(change)));
+  const isTold = told.some((some) => some.length > 0) || help?.hasHiddenCause === true;
+  const all = isTold ? told : found;
+  const isCaused = all.flat().length > 1 || help?.hasHiddenCause === true;
+  const [endingBefore, endingAfter] = help?.endings ?? ['window', 'window'];
+  const isLeftOver = (change: Change, [a, b]: readonly [Part, Part]) => {
+    const isLess = change.before.height > change.after.height;
+    // What was pushed over the edge where a picture is cut off is said in a note.
+    const isPushed = (isLess ? endingAfter : endingBefore) === 'cut';
+    // A window that a page does not fill.
+    const isRoom = (isLess ? endingBefore : endingAfter) === 'window';
+    return (
+      (isPushed || (isRoom && isRoomOnly(change, a.picture, b.picture))) && isLast(change, a, b)
+    );
+  };
+  const real = all.flatMap((some, at) =>
+    isCaused ? some.filter((change) => !isLeftOver(change, parts[at] ?? parts[0])) : some,
+  );
+  const settled = help?.settle?.(real) ?? real;
+  const changes = join(settled).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({
       x: width,
@@ -658,7 +929,7 @@ export function without(picture: Picture, areas: readonly Rect[]): Picture {
   const { width, height } = picture;
   const pixels = picture.pixels.slice();
   for (const one of areas) {
-    const { x, y, width: across, height: down } = grow(one, 2, width, height);
+    const { x, y, width: across, height: down } = grow(one, margin, width, height);
     for (let row = y; row < y + down; row++) {
       pixels.fill(ignored, row * width + x, row * width + x + across);
     }

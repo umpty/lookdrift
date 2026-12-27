@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Browsers } from '../src/browsers.ts';
-import { findElement } from '../src/comparison.ts';
 import type { Box, Link } from '../src/inpage.ts';
+import { findElement } from '../src/naming.ts';
 import { toSettings } from '../src/options.ts';
 import { follow, isLocal, type LeftOut } from '../src/pages.ts';
 import { parseRobots } from '../src/robots.ts';
 import { LiveSide } from '../src/side.ts';
+import { Veil } from '../src/veil.ts';
 
 const boxes: Box[] = [
   [0, 0, 1000, 60, 'header', 0],
@@ -42,7 +43,8 @@ test('keeps to robots.txt when it follows links', () => {
 
 test('keeps the distance between visits that a site asks for', async () => {
   const settings = toSettings({ browsers: ['chromium'] }, 0);
-  const place = { browsers: new Browsers(), settings, credentials: undefined, isFolder: false };
+  const kind = { credentials: undefined, isFolder: false, hasOtherNames: false };
+  const place = { browsers: new Browsers(), settings, veil: new Veil(), ...kind };
   const site = new URL('http://127.0.0.1:1/');
   const side = new LiveSide({ ...place, site, robots: { rules: [], sitemaps: [], delay: 0.7 } });
   const look = { browser: 'chromium', width: 390, scheme: 'light' } as const;

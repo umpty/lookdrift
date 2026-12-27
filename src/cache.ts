@@ -18,7 +18,6 @@ export class Cache {
   readonly #files = new Map<string, Stored>();
   readonly #room: number;
   #size = 0;
-  #unread = false;
 
   constructor(room = 300_000_000) {
     this.#room = room;
@@ -45,7 +44,6 @@ export class Cache {
     }
     const body = plain ? await response.body().catch(() => undefined) : undefined;
     if (!body || body.length > largest) {
-      this.#unread = true;
       return;
     }
     const headers = Object.entries(await response.allHeaders());
@@ -60,21 +58,7 @@ export class Cache {
         break;
       }
       this.#files.delete(address);
-      this.#unread = true;
       this.#size -= old.length;
     }
-  }
-
-  /** Whether the site can look different in the dark: false only when every file was read and none speaks of it. */
-  mayHaveDark(): boolean {
-    return (
-      this.#unread ||
-      this.#files
-        .values()
-        .some(
-          ({ body, headers }) =>
-            body.includes('color-scheme') || /color-scheme/i.test(Object.values(headers).join()),
-        )
-    );
   }
 }

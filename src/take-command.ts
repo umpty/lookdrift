@@ -1,6 +1,7 @@
 import { visible } from './address.ts';
 import { count } from './count.ts';
 import { type Command, toSettings, UsageError } from './options.ts';
+import { overLimit } from './pages.ts';
 import { SnapshotWriter } from './snapshot.ts';
 import { identify } from './source.ts';
 import { Summary } from './summary.ts';
@@ -29,7 +30,7 @@ export async function takeCommand(
   }
   const settings = toSettings(shared.chosen, Date.now());
   const tools = await prepare(shared, world);
-  const writer = await SnapshotWriter.start(snapshot, replace);
+  const writer = await SnapshotWriter.start(snapshot, replace, world.veil);
   world.cleanup.add(() => writer.abandon());
   const progress = new ProgressLine(world, shared.quiet);
   progress.start();
@@ -39,11 +40,10 @@ export async function takeCommand(
       side: live.side,
       browsers: tools.browsers,
       settings,
-      paths: wanted(shared, live.found.paths, tools.leftOut),
+      paths: wanted(shared, live.found.paths, tools),
       most: shared.most,
       jobs: jobsFor(shared, [live]),
-      next: (visit) =>
-        wanted({ ...shared, pages: [] }, linksOf(visit, live, tools.leftOut), tools.leftOut),
+      next: (visit) => wanted({ ...shared, pages: [] }, linksOf(visit, live, tools.leftOut), tools),
     },
     writer,
     tools.leftOut,
@@ -54,27 +54,38 @@ export async function takeCommand(
   const summary = new Summary();
   for (const page of pages) {
     if (page.kind === 'taken') {
-      for (const { look, notes, unsteady } of page.pictures) {
+      for (const { look, notes, unsteady, leads, isPartial } of page.pictures) {
         const outcome = {
           kind: 'compared',
           changes: [],
           notes,
-          unsteady: unsteady.length,
+          isPartial,
+          unsteady: 0,
+          restless: unsteady,
+          ...(leads !== undefined && { leads }),
         } as const;
         summary.add({ path: page.path, look, outcome });
       }
-    } else {
+    } else if (page.kind !== 'missing') {
       const outcome = { kind: 'failed', reason: page.reason } as const;
       summary.add({ path: page.path, outcome });
     }
   }
-  summary.addLeftOut(tools.leftOut);
-  world.err.write(describeUnchecked(summary));
+  summary.addLeftOut(tools.leftOut, shared.isMostChosen ? undefined : overLimit(shared.most));
+  summary.demand(shared.pages);
+  world.err.write(describeUnchecked(summary, settings));
   if (taken.length === 0) {
     world.err.write('lookdrift: no page could be taken, so there is no snapshot\n');
     return exitCodes.unfinished;
   }
-  await writer.finish({ source: source.name, settings, cut, pages });
+  await writer.finish({
+    source: source.name,
+    settings,
+    cut,
+    folder: source.kind === 'folder',
+    asked: shared.pages,
+    pages,
+  });
   if (!shared.quiet) {
     const amount = `${count(taken.length, 'page')}, ${count(summary.pictures, 'picture')}`;
     world.out.write(`${amount} in ${visible(snapshot)}\n`);

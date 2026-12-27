@@ -47,23 +47,39 @@ test('shows a banner alone, also when what follows moves by part of a pixel', as
   }
 });
 
-const changes = {
-  'another word': '<p>hazef</p>',
-  'a comma': '<p>hazel,</p>',
-  'another colour': '<p style="color: #080808">hazel</p>',
-  'a missing line': '<p style="border-color: transparent">hazel</p>',
-  'two pixels of room': '<p style="margin-top: 12.3px">hazel</p>',
+test('shows a banner alone on a page with a menu that waits beside the window', async (t) => {
+  const menu =
+    '<nav style="position: fixed; left: -200px; top: 0; bottom: 0; width: 200px">Menu</nav>';
+  const [before, after] = [{ body: menu + body() }, { body: menu + banner + body() }];
+  for (const { browser, found } of await differences(before, after, t)) {
+    assert.deepEqual(found, ['added div.banner'], `${browser}`);
+  }
+});
+
+/** One change for each of these words, and a part of what has to be said about it. */
+const changes: Record<string, [string, string]> = {
+  birch: ['<p class="birch">bircn</p>', 'p.birch'],
+  daisy: ['<p class="daisy">daisy,</p>', 'p.daisy'],
+  ferns: ['<p class="ferns" style="color: #080808">ferns</p>', 'p.ferns'],
+  hazel: ['<p class="hazel" style="border-color: transparent">hazel</p>', 'p.hazel'],
+  // Which of the elements around it gets the name depends on where the rows are rounded.
+  junes: ['<p class="junes" style="margin-top: 12.3px">junes</p>', ''],
 };
 
-for (const [name, text] of Object.entries(changes)) {
-  test(`still finds ${name} below a banner that moves it by part of a pixel`, async (t) => {
-    const after = banner + body((word) => (word === 'hazel' ? text : `<p>${word}</p>`));
-    for (const { browser, found } of await differences({ body: body() }, { body: after }, t)) {
-      assert.ok(found.includes('added div.banner'), `${browser} ${found}`);
-      assert.ok(found.length > 1 && found.length < 7, `${browser} ${found}`);
+test('still finds small changes below a banner that moves them by part of a pixel', async (t) => {
+  const plain = (word: string) => `<p class="${word}">${word}</p>`;
+  const before = { body: body(plain) };
+  const after = { body: banner + body((word) => changes[word]?.[0] ?? plain(word)) };
+  for (const { browser, found } of await differences(before, after, t)) {
+    for (const what of ['added div.banner', ...Object.values(changes).map(([, name]) => name)]) {
+      assert.ok(
+        found.some((one) => one.includes(what)),
+        `${browser}: ${what} in ${found}`,
+      );
     }
-  });
-}
+    assert.ok(found.length > 5 && found.length < 10, `${browser} ${found}`);
+  }
+});
 
 test('still finds another picture at the same address below a banner', async (t) => {
   const text = '<img src="/a.svg" alt="" width="20" height="20">';

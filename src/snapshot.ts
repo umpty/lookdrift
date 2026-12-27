@@ -2,17 +2,12 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 
 import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { visible } from './address.ts';
+import { type End, ends } from './compare.ts';
 import type { Box } from './inpage.ts';
-import type { Rect } from './rect.ts';
-import {
-  type BrowserName,
-  browserNames,
-  type Look,
-  type Scheme,
-  type Settings,
-  schemes,
-} from './settings.ts';
+import type { Named } from './naming.ts';
+import { type BrowserName, browserNames, type Look, type Settings, schemes } from './settings.ts';
 import type { Side, Taken, Visit } from './side.ts';
+import type { Veil } from './veil.ts';
 
 const format = 'lookdrift snapshot';
 const version = 1;
@@ -21,8 +16,13 @@ const largestBoxes = 20_000_000;
 
 export interface PictureEntry {
   readonly look: Look;
-  readonly unsteady: readonly Rect[];
+  readonly page: number;
+  readonly end: End;
+  readonly isPartial: boolean;
+  readonly unsteady: readonly Named[];
   readonly notes: readonly string[];
+  /** The path of the other page that was shown. */
+  readonly leads?: string;
 }
 
 /** What a snapshot holds of a page. The number is in the names of its files. */
@@ -33,13 +33,18 @@ export type PageEntry =
       readonly number: number;
       readonly pictures: readonly PictureEntry[];
     }
-  | { readonly path: string; readonly kind: 'elsewhere' | 'failed'; readonly reason: string };
+  | { readonly path: string; readonly kind: 'elsewhere' | 'failed'; readonly reason: string }
+  | { readonly path: string; readonly kind: 'missing' };
 
 export interface Manifest {
   readonly source: string;
   readonly settings: Settings;
   /** Whether pages were left out because of the limit, so that an unknown page is not a new one. */
   readonly cut: boolean;
+  /** Whether it was taken from a folder, where one file has several addresses. */
+  readonly folder: boolean;
+  /** The pages that were asked for by name. */
+  readonly asked: readonly string[];
   readonly pages: readonly PageEntry[];
 }
 
@@ -91,13 +96,14 @@ function readSettings(value: unknown): Settings {
   };
 }
 
-function readRect(value: unknown): Rect {
+function readArea(value: unknown): Named {
   const rect = record(value);
   return {
     x: whole(rect['x']),
     y: whole(rect['y']),
     width: whole(rect['width']),
     height: whole(rect['height']),
+    element: text(rect['element']),
   };
 }
 
@@ -110,15 +116,22 @@ function readPicture(value: unknown): PictureEntry {
       width: whole(look['width']),
       scheme: oneOf(schemes)(look['scheme']),
     },
-    unsteady: listOf(picture['unsteady'], readRect),
+    page: whole(picture['page']),
+    end: oneOf(ends)(picture['end']),
+    isPartial: yes(picture['isPartial']),
+    unsteady: listOf(picture['unsteady'], readArea),
     notes: listOf(picture['notes'], text),
+    ...(picture['leads'] !== undefined && { leads: text(picture['leads']) }),
   };
 }
 
 function readPage(value: unknown): PageEntry {
   const page = record(value);
   const path = text(page['path']);
-  const kind = oneOf(['taken', 'elsewhere', 'failed'] as const)(page['kind']);
+  const kind = oneOf(['taken', 'elsewhere', 'failed', 'missing'] as const)(page['kind']);
+  if (kind === 'missing') {
+    return { path, kind };
+  }
   if (kind !== 'taken') {
     return { path, kind, reason: text(page['reason']) };
   }
@@ -148,6 +161,8 @@ function parseManifest(content: string): Manifest {
     source: text(manifest['source']),
     settings: readSettings(manifest['settings']),
     cut: yes(manifest['cut']),
+    folder: yes(manifest['folder']),
+    asked: listOf(manifest['asked'], text),
     pages: listOf(manifest['pages'], readPage),
   };
 }
@@ -227,27 +242,26 @@ export class Snapshot implements Side {
 
   async visit(path: string, look: Look): Promise<Visit> {
     const page = this.manifest.pages.find((one) => one.path === path);
-    if (!page) {
+    if (!page || page.kind === 'missing') {
       return { kind: 'missing' };
     }
     if (page.kind !== 'taken') {
       return { kind: page.kind, reason: page.reason };
     }
-    const find = (scheme: Scheme) =>
-      page.pictures.find(
-        (one) =>
-          one.look.browser === look.browser &&
-          one.look.width === look.width &&
-          one.look.scheme === scheme,
-      );
-    const picture = find(look.scheme) ?? find('light');
+    const picture = page.pictures.find(
+      (one) =>
+        one.look.browser === look.browser &&
+        one.look.width === look.width &&
+        one.look.scheme === look.scheme,
+    );
     if (!picture) {
       return { kind: 'failed', reason: 'the snapshot has no picture of it' };
     }
-    const { unsteady, notes } = picture;
-    const name = pictureName(page.number, picture.look);
+    const { look: seen, ...rest } = picture;
+    const name = pictureName(page.number, seen);
     const [file, elements] = await Promise.all([this.#read(`${name}.png`), this.#boxes(name)]);
-    return { kind: 'taken', links: [], taken: { file, elements, unsteady, notes } };
+    const taken = { ...rest, file, elements };
+    return { kind: 'taken', links: [], taken };
   }
 
   again(path: string, look: Look): Promise<Visit> {
@@ -259,13 +273,15 @@ export class Snapshot implements Side {
 export class SnapshotWriter {
   readonly #target: string;
   readonly #partial: string;
+  readonly #veil: Veil;
 
-  private constructor(target: string, partial: string) {
+  private constructor(target: string, partial: string, veil: Veil) {
     this.#target = target;
     this.#partial = partial;
+    this.#veil = veil;
   }
 
-  static async start(target: string, replace: boolean): Promise<SnapshotWriter> {
+  static async start(target: string, replace: boolean, veil: Veil): Promise<SnapshotWriter> {
     const full = resolve(target);
     const name = visible(target);
     const there = await readdir(full).catch((error: NodeJS.ErrnoException) => {
@@ -285,7 +301,7 @@ export class SnapshotWriter {
     try {
       await mkdir(dirname(full), { recursive: true });
       const partial = await mkdtemp(join(dirname(full), `.${basename(full)}.partial-`));
-      return new SnapshotWriter(full, partial);
+      return new SnapshotWriter(full, partial, veil);
     } catch (error) {
       throw new SnapshotError(`${name} cannot be made`, { cause: error });
     }
@@ -297,7 +313,7 @@ export class SnapshotWriter {
 
   async picture(name: string, taken: Taken): Promise<void> {
     await writeFile(join(this.#partial, `${name}.png`), taken.file);
-    const boxes = gzipSync(JSON.stringify(taken.elements));
+    const boxes = gzipSync(this.#veil.json(taken.elements));
     await writeFile(join(this.#partial, `${name}.json.gz`), boxes);
   }
 
@@ -308,7 +324,7 @@ export class SnapshotWriter {
   }
 
   async finish(manifest: Manifest): Promise<void> {
-    const content = `${JSON.stringify({ format, version, ...manifest }, undefined, 2)}\n`;
+    const content = `${this.#veil.json({ format, version, ...manifest }, 2)}\n`;
     await writeFile(join(this.#partial, manifestName), content);
     const old = `${this.#partial}-old`;
     const replaced = await rename(this.#target, old).then(

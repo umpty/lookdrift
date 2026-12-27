@@ -10,6 +10,8 @@ import type { Rect } from './rect.ts';
 import type { Result } from './session.ts';
 import type { Look, Settings } from './settings.ts';
 import type { Summary } from './summary.ts';
+import { describeNote } from './text.ts';
+import type { Veil } from './veil.ts';
 
 const context = 80;
 const narrowest = 560;
@@ -91,7 +93,12 @@ export interface Sides {
 export class Report {
   readonly #cases = new Map<string, Map<string, Case>>();
   readonly #left = new Map<string, number>();
+  readonly #veil: Veil;
   #bytes = 0;
+
+  constructor(veil: Veil) {
+    this.#veil = veil;
+  }
 
   add({ path, look, outcome }: Result): void {
     if (outcome.kind !== 'compared' || !outcome.pictures || !look) {
@@ -136,12 +143,21 @@ export class Report {
     await checkPlace(file);
     const partial = join(dirname(target), `.${basename(target)}.partial-${process.pid}`);
     try {
-      await writeFile(partial, await this.#page(summary, settings, sides), { mode: 0o600 });
+      const page = this.#cover(await this.#page(summary, settings, sides));
+      await writeFile(partial, page, { mode: 0o600 });
       await rename(partial, target);
     } catch (error) {
       await rm(partial, { force: true });
       throw new ReportError(`${visible(file)} cannot be written`, { cause: error });
     }
+  }
+
+  /** Takes the secrets out of the whole page. The pictures and the style are not text of a site. */
+  #cover(page: string): string {
+    return page
+      .split(/(<style>[\s\S]*?<\/style>|base64,[^"]*)/)
+      .map((part, at) => (at % 2 === 0 ? this.#veil.text(part) : part))
+      .join('');
   }
 
   /** Whether a report of an earlier run is in this place, which would be wrong now. */
@@ -199,7 +215,7 @@ ${found.length > 0 ? views : ''}
 ${found.length > 0 ? index(found) : ''}
 <main class="changes">
 ${changes.join('\n')}
-${notes(summary)}
+${notes(summary, settings)}
 </main>
 </div>
 </body>
@@ -270,13 +286,14 @@ function oneCase(one: Case, open: boolean, sides: Sides): string {
 <div class="places">${places(one.paths, sides)}</div></details>`;
 }
 
-function notes(summary: Summary): string {
+function notes(summary: Summary, settings: Settings): string {
   if (summary.unchecked.size === 0) {
     return '';
   }
-  const items = [...summary.unchecked.values()].map(
-    ({ what, paths }) =>
-      `<dt>${html(what)}</dt><dd>${[...paths].map((path) => code(path)).join(', ')}</dd>`,
-  );
+  const items = [...summary.unchecked.values()].map((one) => {
+    const { what, where } = describeNote(one, settings);
+    const looked = where === '' ? '' : `<br>${html(where)}`;
+    return `<dt>${html(what)}</dt><dd>${[...one.paths].map(code).join(', ')}${looked}</dd>`;
+  });
   return `<section class="change" id="notes"><h2>Notes</h2><dl class="notes">${items.join('\n')}</dl></section>`;
 }

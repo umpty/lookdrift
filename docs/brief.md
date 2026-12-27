@@ -32,7 +32,8 @@ The free tools ran in one container (Chromium, 1280 by 800, everything at its de
 
 1. **No noise, without tolerance.** The page gets a clock that stands still, the same chance every time and no advertisements. When two pictures still differ, both are taken again, and what differs from itself is taken out and named. So a single pixel can count.
 2. **It shows the cause.** What only moved, down or to the side, is not a change. A banner on top of a page is one difference: the banner.
-3. **Nothing to set up.** Two addresses or folders are enough. It finds the pages itself.
+3. **Exit code 0 means seen and the same.** What was not seen is named, and the exit code tells it when it is more than a detail.
+4. **Nothing to set up.** Two addresses or folders are enough. It finds the pages itself.
 
 ## Stack
 
@@ -48,7 +49,7 @@ TypeScript on Node. The hardest part is to drive three browsers, and that is sol
 
 ## Non goals
 
-- Clicking, typing, or following a path through a page. States that need that are for a test suite.
+- Clicking, typing, pointing, or following a path through a page. States that need that, such as an open menu or a focus ring, are for a test suite.
 - Approving changes and keeping a history of approved pictures.
 - Comparing across machines that draw differently, such as macOS and Linux.
 - Phones as devices: a width is only a width, without touch or another user agent.
@@ -62,10 +63,10 @@ It needs Node on the machine, so it installs with one npm command from the relea
 
 | Budget | Target | Measured by |
 |---|---|---|
-| Start, median of `--version` | under 200 ms. Measured: 54 ms | `bench/speed.ts` |
-| False differences on 50 public pages, each taken twice | none in 98 percent of the pairs of pictures. Measured: 1 in 568 | `bench/noise.ts` |
-| Real small changes on those pages that are found | all on pages that hold still. Measured: all, and 206 of 209 on all pages | `bench/noise.ts` |
-| Comparing two pictures of 1440 by 10,000 pixels that differ | under 2 s. Measured: 0.9 s | `bench/speed.ts` |
+| Start, median of `--version` | under 200 ms. Measured: 75 ms | `bench/speed.ts` |
+| False differences on 50 public pages, each taken twice | none in 98 percent of the pairs of pictures. Measured: three in 575 | `bench/noise.ts` |
+| Real small changes on those pages that are found | all on pages that hold still. Measured: all, 212 of 219 on all pages, and 126 of 126 below a banner | `bench/noise.ts` |
+| Comparing two pictures of 1440 by 10,000 pixels that differ | under 2 s. Measured: 1.1 s, and 1.6 s when it also moved | `bench/speed.ts` |
 
 ## Entry points
 
@@ -81,6 +82,7 @@ See [architecture.md](architecture.md#threats).
 - The page with a clock, chance and animation from the prior art study is equal to itself in three browsers, and each of the three changes, the banner, the pixel and the colour, is found.
 - The numbers under Budgets are met on a worker of GitHub, and the list of pages is in the repository.
 - Whatever was not compared is named, also with `--quiet`.
-- Credentials are in none of the files and messages the program writes, shown by a test.
+- Credentials are in none of the files and messages the program writes, also when a page repeats them in another form, shown by a test. Pictures are the exception.
+- No run ends with exit code 0 when a page was not seen, shown by a test for each way that is known.
 - A run that is stopped leaves no partial file.
 - Every option, exit code and JSON field is documented and tested.

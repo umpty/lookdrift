@@ -44,6 +44,11 @@ export async function site(test: TestContext, listener: RequestListener): Promis
   return `http://127.0.0.1:${bound && typeof bound === 'object' ? bound.port : 0}/`;
 }
 
+/** The same site under another name, because a site is not compared with itself. */
+export function alias(address: string): string {
+  return address.replace('127.0.0.1', 'other.localhost');
+}
+
 export interface Ran {
   readonly status: number;
   readonly out: string;
@@ -81,4 +86,9 @@ export function results(out: string): Record<string, unknown>[] {
       const value: unknown = JSON.parse(line);
       return typeof value === 'object' && value !== null ? { ...value } : {};
     });
+}
+
+/** On Windows the first letters that a browser draws of a font are smoothed in another way. */
+export async function warmUp(address: string): Promise<void> {
+  await lookdrift(['compare', '--widths', '390', '--schemes', 'light', address, address]);
 }

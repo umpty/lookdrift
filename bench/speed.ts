@@ -9,6 +9,7 @@ import { everything } from '../src/robots.ts';
 import { serve } from '../src/serve.ts';
 import { browserNames } from '../src/settings.ts';
 import { LiveSide } from '../src/side.ts';
+import { Veil } from '../src/veil.ts';
 import { Canvas } from '../test/drawing.ts';
 
 async function median(times: number, work: () => unknown): Promise<string> {
@@ -53,7 +54,9 @@ for (const browser of browserNames) {
     ...place,
     robots: everything,
     credentials: undefined,
+    veil: new Veil(),
     isFolder: true,
+    hasOtherNames: false,
   });
   const look = { browser, width: 1440, scheme: 'light' } as const;
   await side.visit('/', look);

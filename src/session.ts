@@ -1,5 +1,5 @@
 import { comparePage, type Outcome } from './comparison.ts';
-import { type LeftOut, leaveOut } from './pages.ts';
+import { type LeftOut, leaveOut, overLimit } from './pages.ts';
 import { type Look, looks, type Settings } from './settings.ts';
 import type { Side, Visit } from './side.ts';
 
@@ -17,8 +17,6 @@ export interface Plan {
   readonly settings: Settings;
   readonly most: number;
   readonly jobs: number;
-  /** Whether a page can be left out in the dark because it has no dark look. */
-  readonly sameInDark: (look: Look) => boolean;
   /** The pages that a page leads to, when links are followed. */
   readonly next: (visits: readonly [Visit, Visit]) => readonly string[];
 }
@@ -77,7 +75,7 @@ export async function compareSites(
       if (paths.length < most) {
         paths.push(path);
       } else {
-        leaveOut(leftOut, `not visited, over the limit of ${most} pages`, path);
+        leaveOut(leftOut, overLimit(most), path);
       }
     }
   };
@@ -85,9 +83,6 @@ export async function compareSites(
   let done = 0;
   await eachPage(jobs, paths, async (path) => {
     for (const [index, look] of looks(settings).entries()) {
-      if (look.scheme === 'dark' && settings.schemes.includes('light') && plan.sameInDark(look)) {
-        continue;
-      }
       const visits = await Promise.all([
         visitTwice(before, path, look),
         visitTwice(after, path, look),

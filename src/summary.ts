@@ -15,6 +15,10 @@ export interface Difference {
 export interface Unchecked {
   readonly what: string;
   readonly paths: Set<string>;
+  /** In which looks it was, when it is not about the whole page. */
+  readonly looks: Look[];
+  /** How large it is and where, when it is a part of a picture. */
+  readonly sizes: Set<string>;
 }
 
 /** Gathers the results of a run: the same change on many pages is one difference. */
@@ -23,17 +27,24 @@ export class Summary {
   readonly unchecked = new Map<string, Unchecked>();
   readonly pages = new Set<string>();
   readonly differing = new Set<string>();
+  /** The pages that showed another page of the site, by the path of that one. */
+  readonly #leads = new Map<string, Set<string>>();
   failures = 0;
   pictures = 0;
 
   add({ path, look, outcome }: Result): void {
     if (outcome.kind === 'missing') {
-      this.#note('not there on either side, or leads away', path);
+      // Without a look it is about the page. A page that was seen before cannot be missing.
+      this.failures += look ? 1 : 0;
+      this.#note('not there on either side, or leads away', path, look);
       return;
     }
     if (outcome.kind === 'failed') {
       this.failures++;
-      this.#note(`not compared, ${outcome.reason}`, path);
+      this.#note(`not compared, ${outcome.reason}`, path, look);
+      for (const note of outcome.notes ?? []) {
+        this.#note(note, path, look);
+      }
       return;
     }
     this.pages.add(path);
@@ -46,10 +57,19 @@ export class Summary {
     }
   }
 
-  /** Pages that were asked for by name have to be there. */
+  /** Pages that were asked for by name have to be there, and no page may stand for several others. */
   demand(paths: readonly string[]): void {
-    const seen = paths.filter((path) => this.pages.has(path));
+    const leading = new Set([...this.#leads.values()].flatMap((some) => [...some]));
+    const seen = paths.filter((path) => this.pages.has(path) && !leading.has(path));
     this.failures += paths.length - seen.length;
+    for (const [target, all] of this.#leads) {
+      if (all.size > 1) {
+        this.failures++;
+        for (const path of all) {
+          this.#note(`not seen, they all lead to ${target}`, path);
+        }
+      }
+    }
   }
 
   /** Puts the pages in the order they were found in. They are done in another one. */
@@ -66,13 +86,15 @@ export class Summary {
     for (const [key, difference] of differences) {
       this.differences.set(key, difference);
     }
-    for (const [what, { paths: some }] of this.unchecked) {
-      const sorted = [...some].sort((one, other) => place(one) - place(other));
-      this.unchecked.set(what, { what, paths: new Set(sorted) });
+    for (const [what, note] of this.unchecked) {
+      const sorted = [...note.paths].sort((one, other) => place(one) - place(other));
+      this.unchecked.set(what, { ...note, paths: new Set(sorted) });
     }
   }
 
-  addLeftOut(leftOut: LeftOut): void {
+  /** `failing` is the reason that makes the run unfinished. */
+  addLeftOut(leftOut: LeftOut, failing?: string): void {
+    this.failures += failing !== undefined && leftOut.has(failing) ? 1 : 0;
     for (const [reason, paths] of leftOut) {
       for (const path of paths) {
         this.#note(reason, path);
@@ -82,10 +104,19 @@ export class Summary {
 
   #compared(path: string, look: Look | undefined, outcome: Outcome & { kind: 'compared' }): void {
     for (const note of outcome.notes) {
-      this.#note(note, path);
+      this.#note(note, path, look);
     }
-    if (outcome.unsteady > 0) {
-      this.#note('a part changes by itself and was not compared', path);
+    if (outcome.isPartial) {
+      this.failures++;
+      this.#note('not compared for the most part, because it is too large', path, look);
+    }
+    if (outcome.leads !== undefined) {
+      const known = this.#leads.get(outcome.leads) ?? new Set();
+      this.#leads.set(outcome.leads, known.add(path));
+    }
+    for (const { element, x, y, width, height } of outcome.restless) {
+      const size = `${width}x${height} at ${x},${y}`;
+      this.#note(`${element} changes by itself and was not compared`, path, look, size);
     }
     for (const { kind, element, before, after } of outcome.changes) {
       this.differing.add(path);
@@ -106,9 +137,18 @@ export class Summary {
     this.differences.set(key, known);
   }
 
-  #note(what: string, path: string): void {
-    const known = this.unchecked.get(what) ?? { what, paths: new Set() };
+  #note(what: string, path: string, look?: Look, size?: string): void {
+    const known = this.unchecked.get(what) ?? {
+      what,
+      paths: new Set(),
+      looks: [],
+      sizes: new Set(),
+    };
     known.paths.add(path);
+    known.looks.push(...(look ? [look] : []));
+    if (size !== undefined) {
+      known.sizes.add(size);
+    }
     this.unchecked.set(what, known);
   }
 }
