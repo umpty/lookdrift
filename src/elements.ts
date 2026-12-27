@@ -260,7 +260,8 @@ export function cutLower(
 /**
  * When a page that was moved back is drawn exactly as before from some row to its end, then all that
  * moved as far and differs below that row only moved. What did not go along would be in that picture,
- * and what came itself begins where nothing moved yet.
+ * and what came itself begins where nothing moved yet. Room that came can be told anywhere in what is
+ * empty there, so all of that has to be below the row.
  */
 export function onlyMoved({ picture, page }: View, after: View, proofs: readonly Proof[]) {
   const places = proofs
@@ -286,7 +287,7 @@ export function onlyMoved({ picture, page }: View, after: View, proofs: readonly
         Math.abs(top - down) <= uneven &&
         Math.abs(bottom - down) <= uneven &&
         before.y + before.height <= page &&
-        before.y >= start(),
+        (start() === 0 || roomAround(picture, before).y > start()),
     );
   };
 }

@@ -5,7 +5,7 @@ import { helpFrom, nudgesTo, onlyMoved } from '../src/elements.ts';
 import { withHidden } from '../src/hidden.ts';
 import type { Box } from '../src/inpage.ts';
 import type { Rect } from '../src/rect.ts';
-import { Canvas } from './drawing.ts';
+import { black, Canvas } from './drawing.ts';
 
 const top: Box = [0, 10, 100, 20, 'p.top', 1];
 const middle: Box = [0, 40, 100, 20, 'p.middle', 2];
@@ -230,6 +230,26 @@ test('takes for moved only what moved as far, inside a page that is drawn as bef
   assert.ok(!onlyMoved(before, after, [spotted])(at(50, 10, 20)));
   const masked = { ...after, picture: without(after.picture, [{ ...spot, y: 120 }]) };
   assert.ok(onlyMoved(before, masked, [spotted])(at(50, 10, 20)));
+});
+
+test('tells room that came right where a page begins to be drawn as before', () => {
+  const view = { page: 120, end: 'content' as const, elements: [] };
+  const before = { ...view, picture: drawn() };
+  const after = { ...view, page: 140, picture: new Canvas(100, 140) };
+  // The page is as it was from the end of the first line on, and the room goes on until the second.
+  const undone = {
+    ...before,
+    picture: drawn().fill({ x: 5, y: 12, width: 60, height: 12 }, black),
+  };
+  const isMoved = onlyMoved(before, after, [{ ...undone, by: -20, still: [] }]);
+  const room = (y: number): Change => ({
+    kind: 'space',
+    before: { x: 0, y, width: 100, height: 0 },
+    after: { x: 0, y: y + 19, width: 100, height: 1 },
+  });
+  assert.ok(!isMoved(room(24)));
+  assert.ok(!isMoved(room(38)));
+  assert.ok(isMoved(room(60)));
 });
 
 test('tells no room by the places of elements when all is drawn as before', () => {
