@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type RequestListener, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Browsers } from '../src/browsers.ts';
+import { browserNames } from '../src/settings.ts';
 import { folder, lookdrift, page, quick, site, temporary } from './site.ts';
 
 const one = ['--browsers', 'chromium', '--widths', '800'];
@@ -370,17 +372,23 @@ async function serveTwice(t: Parameters<typeof site>[0], directory: string): Pro
   });
 }
 
-test('keeps the credentials from the browsers', async (t) => {
-  const before = process.env['LOOKDRIFT_CREDENTIALS'];
+const isLinux = process.platform === 'linux';
+
+test('keeps the credentials from the browsers', { skip: !isLinux }, async (t) => {
+  process.env['LOOKDRIFT_CREDENTIALS'] = '{"marked": {}}';
   t.after(() => {
-    if (before === undefined) {
-      delete process.env['LOOKDRIFT_CREDENTIALS'];
-    } else {
-      process.env['LOOKDRIFT_CREDENTIALS'] = before;
-    }
+    delete process.env['LOOKDRIFT_CREDENTIALS'];
   });
-  process.env['LOOKDRIFT_CREDENTIALS'] = '{}';
-  const { cleanEnvironment } = await import('../src/browsers.ts');
-  assert.ok(!('LOOKDRIFT_CREDENTIALS' in cleanEnvironment()));
-  assert.equal(cleanEnvironment()['PATH'], process.env['PATH']);
+  const browsers = new Browsers();
+  t.after(() => browsers.close());
+  for (const name of browserNames) {
+    await browsers.get(name);
+  }
+  const all = await Promise.all(
+    (await readdir('/proc'))
+      .filter((name) => /^\d+$/.test(name))
+      .map((name) => readFile(`/proc/${name}/environ`, 'utf8').catch(() => '')),
+  );
+  assert.ok(all.some((text) => text.includes('PATH=')));
+  assert.ok(!all.some((text) => text.includes('"marked"')));
 });

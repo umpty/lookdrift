@@ -33,6 +33,17 @@ test('looks at what scrolls inside a page', async (t) => {
   }
 });
 
+test('looks at what scrolls inside a closed part of a page', async (t) => {
+  const make = (end: string) => {
+    const inner = `<div class="list" style="height: 90px; overflow: auto">${paragraphs(9)}<p>${end}</p></div>`;
+    const script = `document.querySelector('x-list').attachShadow({ mode: 'closed' }).innerHTML =
+      ${JSON.stringify(inner).replaceAll('</', '<\\/')};`;
+    return folder(t, { 'index.html': page(`<x-list></x-list><script>${script}</script>`) });
+  };
+  const { out } = await lookdrift(['compare', ...looks, await make('One'), await make('Two')]);
+  assert.match(out, /^changed {2}p\n {2}\/\n {2}in every browser/m);
+});
+
 test('names what it does not look at inside a page', async (t) => {
   const wide = `<pre class="code">${'word '.repeat(80)}</pre>`;
   const endless = `<div class="log" style="height: 40px; overflow: auto">${paragraphs(2000)}</div>`;

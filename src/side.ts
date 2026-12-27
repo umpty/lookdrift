@@ -1,7 +1,7 @@
 import { addressIn, pathIn } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { Cache } from './cache.ts';
-import { type Change, compare } from './compare.ts';
+import { type Change, compare, type End } from './compare.ts';
 import { helpFrom, type Proof, type View } from './elements.ts';
 import type { Box, Link } from './inpage.ts';
 import { type Named, nameAreas } from './naming.ts';
@@ -28,8 +28,7 @@ export interface Taken {
   readonly elements: readonly Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
-  /** Whether the page is as high as its window. */
-  readonly fills: boolean;
+  readonly end: End;
   /** Whether most of the page did not fit in the picture. */
   readonly isPartial: boolean;
   readonly notes: readonly string[];
@@ -217,9 +216,9 @@ export class LiveSide implements Side {
       return { kind: 'failed', reason: 'the browser gave no picture' };
     }
     const elements = clear(shot.elements);
-    const { page, fills, isPartial } = shot;
+    const { page, end, isPartial } = shot;
     const views = shot.files.map((one) => ({
-      ...{ picture: decodePng(one), elements, page, fills },
+      ...{ picture: decodePng(one), elements, page, end },
     }));
     const [last, ...others] = views.reverse();
     const moving = last ? others.flatMap((one) => drift(last, one, [])) : [];
@@ -231,7 +230,7 @@ export class LiveSide implements Side {
     const leads = isOtherPage ? { leads: veil.text(ended) } : {};
     return {
       kind: 'taken',
-      taken: { file, unsteady, elements, page, fills, isPartial, notes, nudged, ...leads },
+      taken: { file, unsteady, elements, page, end, isPartial, notes, nudged, ...leads },
       links: shot.links,
     };
   }

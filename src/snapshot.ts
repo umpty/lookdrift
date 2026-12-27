@@ -2,6 +2,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 
 import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { visible } from './address.ts';
+import { type End, ends } from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Named } from './naming.ts';
 import { type BrowserName, browserNames, type Look, type Settings, schemes } from './settings.ts';
@@ -16,7 +17,7 @@ const largestBoxes = 20_000_000;
 export interface PictureEntry {
   readonly look: Look;
   readonly page: number;
-  readonly fills: boolean;
+  readonly end: End;
   readonly isPartial: boolean;
   readonly unsteady: readonly Named[];
   readonly notes: readonly string[];
@@ -116,7 +117,7 @@ function readPicture(value: unknown): PictureEntry {
       scheme: oneOf(schemes)(look['scheme']),
     },
     page: whole(picture['page']),
-    fills: yes(picture['fills']),
+    end: oneOf(ends)(picture['end']),
     isPartial: yes(picture['isPartial']),
     unsteady: listOf(picture['unsteady'], readArea),
     notes: listOf(picture['notes'], text),

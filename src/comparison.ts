@@ -1,6 +1,6 @@
 import { type Change, compare, isBlank, isRoomOnly, roomAround, without } from './compare.ts';
 import { helpFrom, isOneRow, nudgesTo, type Proof, pairElements, type View } from './elements.ts';
-import { hiddenChanges } from './hidden.ts';
+import { withHidden } from './hidden.ts';
 import type { Box } from './inpage.ts';
 import { type Named, nameAreas, nameChange } from './naming.ts';
 import { decodePng, isEmpty, type Picture } from './png.ts';
@@ -148,8 +148,8 @@ class Takes {
   }
 
   get view(): View {
-    const { elements, page, fills } = this.first;
-    return { picture: this.picture, elements, page, fills };
+    const { elements, page, end } = this.first;
+    return { picture: this.picture, elements, page, end };
   }
 
   /** The first picture without what changes by itself. */
@@ -170,10 +170,10 @@ class Takes {
     if (visit?.kind !== 'taken') {
       return;
     }
-    const { file, elements, page, fills } = visit.taken;
+    const { file, elements, page, end } = visit.taken;
     const picture = decodePng(file);
     const proofs = proofsOf(visit.taken);
-    for (const { before, after } of drift(this.view, { picture, elements, page, fills }, proofs)) {
+    for (const { before, after } of drift(this.view, { picture, elements, page, end }, proofs)) {
       const [at] = nameAreas(this.first.elements, [before]);
       if (at) {
         this.areas.push(at);
@@ -291,8 +291,7 @@ export async function comparePage(
       ...old.areas.map((rect) => ({ before: rect })),
       ...now.areas.map((rect) => ({ after: rect })),
     ];
-    const hidden = isAlike ? [] : hiddenChanges(...views, now.proofs, [...told, ...restless]);
-    changes = [...told, ...hidden];
+    changes = isAlike ? [] : withHidden(...views, now.proofs, told, restless);
     if (changes.length === 0 || (!hasHiddenCause && round >= believed && round >= rounds - 1)) {
       break;
     }

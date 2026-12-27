@@ -1,6 +1,7 @@
 import type { Browser, BrowserContext, Page, Request, Route } from 'playwright-core';
 import { openAreas, stack } from './areas.ts';
 import type { Cache } from './cache.ts';
+import type { End } from './compare.ts';
 import { firstFrame } from './gif.ts';
 import * as inpage from './inpage.ts';
 import { isAdvert, isCounter, notices } from './noise.ts';
@@ -20,7 +21,7 @@ export interface Nudged {
   readonly file: Buffer;
   readonly elements: readonly inpage.Box[];
   readonly page: number;
-  readonly fills: boolean;
+  readonly end: End;
   /** Where the things are that did not go along, as `[x, y, width, height]`. */
   readonly still: readonly (readonly [number, number, number, number])[];
 }
@@ -36,8 +37,7 @@ export interface Shot {
   readonly elements: readonly inpage.Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
-  /** Whether the page is as high as its window. */
-  readonly fills: boolean;
+  readonly end: End;
   /** Whether most of the page did not fit in the picture. */
   readonly isPartial: boolean;
   readonly links: readonly inpage.Link[];
@@ -395,9 +395,12 @@ async function complete(
   look: Look,
   time: PageTime,
   taken: readonly Buffer[],
-): Promise<Pick<Shot, 'files' | 'elements' | 'page' | 'fills' | 'notes'>> {
-  const size = pictureSize(await page.evaluate(inpage.size), look);
-  const fills = size.height === (page.viewportSize()?.height ?? 0);
+): Promise<Pick<Shot, 'files' | 'elements' | 'page' | 'end' | 'notes'>> {
+  const whole = await page.evaluate(inpage.size);
+  const size = pictureSize(whole, look);
+  const isCut = size.height < whole.height;
+  const isWindow = whole.height <= (page.viewportSize()?.height ?? 0);
+  const end = isCut ? 'cut' : isWindow ? 'window' : 'content';
   const room = Math.min(tallest, Math.floor(mostPixels / size.width)) - size.height;
   const opened = await openAreas(page, size, room, () => time.run([scrollTime]));
   const { areas, strips, pictures, boxes, notes } = opened;
@@ -407,7 +410,7 @@ async function complete(
     pictures.length > 0
       ? taken.map((file) => encodePng(stack(decodePng(file), pictures), 1))
       : taken;
-  return { files, elements: [...seen, ...boxes], page: size.height, fills, notes };
+  return { files, elements: [...seen, ...boxes], page: size.height, end, notes };
 }
 
 async function photograph(

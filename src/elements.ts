@@ -1,5 +1,13 @@
 import { align } from './align.ts';
-import { type Change, type Help, type Hint, isBlank, isDrawnAlike, roomAround } from './compare.ts';
+import {
+  type Change,
+  type End,
+  type Help,
+  type Hint,
+  isBlank,
+  isDrawnAlike,
+  roomAround,
+} from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Picture } from './png.ts';
 import { near, type Rect } from './rect.ts';
@@ -178,8 +186,7 @@ export interface View {
   readonly elements: readonly Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
-  /** Whether the page is as high as its window. */
-  readonly fills: boolean;
+  readonly end: End;
 }
 
 /** A picture of the new page after it was moved. */
@@ -322,7 +329,7 @@ export function helpFrom(before: View, after: View, proofs: readonly Proof[]): H
   const pairs = pairElements(before.elements, after.elements);
   return {
     ends: [before.page, after.page],
-    fills: [before.fills, after.fills],
+    endings: [before.end, after.end],
     hints: hintsFrom(pairs),
     isMisplaced: misplaced(pairs),
     isNothing: provenFilter(before, after, pairs, proofs),

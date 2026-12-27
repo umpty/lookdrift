@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Change, compare, without } from '../src/compare.ts';
+import { type Change, compare, type End, without } from '../src/compare.ts';
 import type { Rect } from '../src/rect.ts';
 import { black, Canvas } from './drawing.ts';
 
@@ -204,8 +204,24 @@ test('leaves out room at the end only where a page has to fill its window', () =
   };
   const [before, after] = [page(0, black), page(30, 0xff0000ff)];
   const help = { hints: [], isNothing: () => false, hasHiddenCause: true };
-  const count = (fills: [boolean, boolean]) => compare(before, after, { ...help, fills }).length;
-  assert.equal(count([false, false]), 2);
-  assert.equal(count([true, false]), 2);
-  assert.equal(count([false, true]), 1);
+  const count = (endings: [End, End]) => compare(before, after, { ...help, endings }).length;
+  assert.equal(count(['content', 'content']), 2);
+  assert.equal(count(['window', 'content']), 2);
+  assert.equal(count(['content', 'window']), 1);
+});
+
+test('leaves out what was pushed over the edge where a picture is cut off', () => {
+  const page = (down: number) => {
+    const canvas = new Canvas(600, 700);
+    canvas.fill({ x: 0, y: 0, width: 600, height: down }, 0xff2244cc);
+    for (let line = 0; line < 40; line++) {
+      canvas.text(20, 20 + down + line * 30, 300, line);
+    }
+    return canvas;
+  };
+  const help = { hints: [], isNothing: () => false };
+  const count = (end: End) => {
+    return compare(page(0), page(60), { ...help, endings: [end, end] }).length;
+  };
+  assert.deepEqual([count('content'), count('cut')], [2, 1]);
 });

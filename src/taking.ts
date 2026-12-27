@@ -83,13 +83,13 @@ export async function takeSite(
         progress(++done, paths.length * 2);
         return;
       }
-      const { file, unsteady, notes, leads, page, fills, isPartial } = visit.taken;
+      const { file, unsteady, notes, leads, page, end, isPartial } = visit.taken;
       isBlank ||= isEmpty(file);
       await writer.picture(pictureName(number, look), visit.taken);
       pictures.push({
         look,
         page,
-        fills,
+        end,
         isPartial,
         file: hash('sha256', file),
         unsteady: [...unsteady],
@@ -109,14 +109,14 @@ export async function takeSite(
       const nudge = nudgesTo(first.elements, one.look.browser);
       const visit = await second.visit(path, one.look, nudge);
       if (visit.kind === 'taken' && hash('sha256', visit.taken.file) !== one.file) {
-        const { file, elements, page, fills } = visit.taken;
+        const { file, elements, page, end } = visit.taken;
         const old = {
           picture: decodePng(first.file),
           elements: first.elements,
           page: one.page,
-          fills: one.fills,
+          end: one.end,
         };
-        const now = { picture: decodePng(file), elements, page, fills };
+        const now = { picture: decodePng(file), elements, page, end };
         const moving = drift(old, now, proofsOf(visit.taken)).map(({ before }) => before);
         one.unsteady.push(...nameAreas(first.elements, moving));
       }

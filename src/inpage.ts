@@ -272,7 +272,7 @@ export function area({
 /**
  * Moves a page up or down from where it was at first. Tells where the things are that did not go
  * along, such as what is fixed to the window, as `[x, y, width, height]`. Undefined when there is
- * something of which nobody can tell whether it did.
+ * something of which nobody can tell where it is.
  */
 export function nudge(by: number): [number, number, number, number][] | undefined {
   const root = document.documentElement;
@@ -292,14 +292,25 @@ export function nudge(by: number): [number, number, number, number][] | undefine
     }
   };
   look(document);
-  const isFixed = all.some((element) =>
-    ['::before', '::after'].some((part) => {
-      const { content, position } = getComputedStyle(element, part);
-      return position === 'fixed' && content !== 'none' && content !== 'normal';
-    }),
-  );
-  if (isFixed) {
-    return undefined;
+  const isVisible = (element: Element) =>
+    element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const still: [number, number, number, number][] = [];
+  for (const element of all) {
+    for (const part of ['::before', '::after']) {
+      const style = getComputedStyle(element, part);
+      const isThere = style.content !== 'none' && style.content !== 'normal';
+      const isSeen = style.opacity !== '0' && style.visibility === 'visible';
+      if (style.position === 'fixed' && isThere && isSeen && isVisible(element)) {
+        const { left, top, width, height } = style;
+        const [x = 0, y = 0, wide = 0, high = 0] = [left, top, width, height].map(
+          Number.parseFloat,
+        );
+        if (Number.isNaN(x + y + wide + high)) {
+          return undefined;
+        }
+        still.push([x, y, wide, high]);
+      }
+    }
   }
   move(0);
   const before = all.map((element) => element.getBoundingClientRect());
@@ -308,7 +319,6 @@ export function nudge(by: number): [number, number, number, number][] | undefine
     root.style.setProperty('position', 'relative', 'important');
   }
   move(by);
-  const still: [number, number, number, number][] = [];
   const own = new Set(['CANVAS', 'IFRAME', 'IMG', 'INPUT', 'SVG', 'TEXTAREA', 'VIDEO']);
   all.forEach((element, at) => {
     const old = before[at];
@@ -317,6 +327,9 @@ export function nudge(by: number): [number, number, number, number][] | undefine
       return;
     }
     const style = getComputedStyle(element);
+    if (!isVisible(element)) {
+      return;
+    }
     const isSeen =
       own.has(element.tagName.toUpperCase()) ||
       style.backgroundImage !== 'none' ||

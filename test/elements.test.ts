@@ -16,6 +16,8 @@ function moved([x, y, width, height, name, content]: Box, down: number, taller =
 }
 
 interface Moves {
+  /** How far the elements are from where they were in the picture with the shift undone. */
+  readonly rest?: number;
   /** The elements of the new page. */
   readonly after: Box[];
   /** What the new page shows when its shift is undone. */
@@ -35,16 +37,16 @@ function drawn(height = 120): Canvas {
   return canvas;
 }
 
-function isNothing(change: Change, { after, undone, still = [] }: Moves): boolean {
-  const before = { picture: drawn(), elements: old, page: 120, fills: false };
-  const now = { picture: new Canvas(100, 130), elements: after, page: 130, fills: false };
-  const proof = undone && {
-    picture: undone,
-    elements: old,
-    page: undone.height,
-    fills: false,
-    still,
+function isNothing(change: Change, { after, undone, still = [], rest = 0 }: Moves): boolean {
+  const before = { picture: drawn(), elements: old, page: 120, end: 'content' as const };
+  const now = {
+    picture: new Canvas(100, 130),
+    elements: after,
+    page: 130,
+    end: 'content' as const,
   };
+  const elements = old.map((box) => moved(box, rest));
+  const proof = undone && { ...before, picture: undone, elements, page: undone.height, still };
   return helpFrom(before, now, proof ? [proof] : []).isNothing(change);
 }
 
@@ -87,6 +89,20 @@ test('takes for a change what moved otherwise than its elements', () => {
   assert.ok(!isNothing(row, { after: uneven, undone: drawn() }));
 });
 
+test('proves nothing with a picture in which the shift is not undone', () => {
+  assert.ok(!isNothing(same, { after: all(5.4), undone: drawn(), rest: 0.4 }));
+});
+
+test('proves nothing about what was not in the old page', () => {
+  const place = { x: 5, y: 0, width: 50, height: 5 };
+  const change: Change = { kind: 'changed', before: place, after: { ...place, y: 5 } };
+  const lower = new Canvas(100, 121);
+  for (const [at, y] of [13, 43, 73].entries()) {
+    lower.text(5, y, 60, at);
+  }
+  assert.ok(!isNothing(change, { after: all(5.4), undone: lower, rest: 1 }));
+});
+
 test('proves nothing where something stayed when the page was moved', () => {
   const rect = { x: 20, y: 52, width: 1, height: 1 };
   assert.ok(!isNothing(same, { after: all(5.4), undone: drawn(), still: [rect] }));
@@ -109,7 +125,7 @@ test('tells what came in a box of a fixed height, and not what it pushed down', 
       elements.push([20, y - 5, 200, 22, 'p', line]);
     }
     canvas.fill({ x: 0, y: 780, width: 900, height: 20 }, 0xff884400);
-    return { picture: canvas, elements, page: 800, fills: true };
+    return { picture: canvas, elements, page: 800, end: 'window' as const };
   };
   const [before, after] = [page(0), page(30)];
   const help = helpFrom(before, after, []);

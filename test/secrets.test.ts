@@ -4,6 +4,14 @@ import type { RequestListener } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
+import { Browsers } from '../src/browsers.ts';
+import { toSettings } from '../src/options.ts';
+import { Report } from '../src/report.ts';
+import { everything } from '../src/robots.ts';
+import { LiveSide } from '../src/side.ts';
+import { SnapshotWriter } from '../src/snapshot.ts';
+import { Summary } from '../src/summary.ts';
+import { Veil } from '../src/veil.ts';
 import { lookdrift, page, quick, site, temporary } from './site.ts';
 
 const token = 'Zx9&k"<T/7+q=vB2';
@@ -111,4 +119,75 @@ test('keeps its own words when a cookie is one of them', async (t) => {
   assert.equal(status, 0, err);
   assert.match(out, /"browser":"chromium","width":800,"scheme":"light","state":"compared"/);
   assert.match(err, /^note: the cookie theme is too short to be taken out of what is written$/m);
+});
+
+const secret = 'correct horse battery';
+
+function covering(): Veil {
+  const veil = new Veil();
+  veil.learn({ cookies: { session: secret } });
+  return veil;
+}
+
+test('takes secrets out at each place where something is written', async (t) => {
+  let written = '';
+  const output = covering().over({ write: (text) => (written += text) });
+  output.write(`a ${secret} b\n`);
+  output.json({ note: secret, state: 'failed' });
+  assert.equal(written, 'a *** b\n{"note":"***","state":"failed"}\n');
+
+  const place = await temporary(t);
+  const file = join(place, 'report.html');
+  const summary = new Summary();
+  summary.add({ path: `/${secret}`, outcome: { kind: 'failed', reason: secret } });
+  const settings = toSettings({}, 0);
+  const sides = {
+    before: { name: secret, site: undefined },
+    after: { name: 'after', site: new URL(`https://x.test/${secret}/`) },
+  };
+  await new Report(covering()).write(file, summary, settings, sides);
+  const report = await readFile(file, 'utf8');
+  assert.match(report, /\/\*\*\*/);
+  assert.ok(!report.includes(secret) && !report.includes(encodeURI(secret)));
+
+  const snapshot = join(place, 'before');
+  const writer = await SnapshotWriter.start(snapshot, false, covering());
+  const about = { page: 1, end: 'window' as const, isPartial: false, unsteady: [], notes: [] };
+  const elements = [[0, 0, 1, 1, `p.${secret}`, 0]] as const;
+  await writer.picture('0001', { ...about, file: Buffer.from(''), elements });
+  const failed = { path: '/', kind: 'failed', reason: secret } as const;
+  await writer.finish({
+    ...{ source: secret, settings, cut: false, folder: false, asked: [secret], pages: [failed] },
+  });
+  assert.ok(!(await readFile(join(snapshot, 'lookdrift.json'), 'utf8')).includes(secret));
+  const boxes = gunzipSync(await readFile(join(snapshot, '0001.json.gz'))).toString();
+  assert.equal(boxes, '[[0,0,1,1,"p.***",0]]');
+});
+
+test('gives an element the same name whatever the secret in it is', async (t) => {
+  const listener: RequestListener = ({ headers }, response) => {
+    const name = headers.cookie?.split('=')[1] ?? 'none';
+    response.setHeader('content-type', 'text/html');
+    response.end(page(`<p id="user-${name.repeat(4)}">Text</p>`));
+  };
+  const [before, after] = [await site(t, listener), await site(t, listener)];
+  const names: string[] = [];
+  const browsers = new Browsers();
+  t.after(() => browsers.close());
+  for (const [address, value] of [
+    [before, 'abcdefghijklmnopq'],
+    [after, 'zyxwvutsrqponmlkj'],
+  ] as const) {
+    const veil = new Veil();
+    const credentials = { cookies: { session: value } };
+    veil.learn(credentials);
+    const kind = { isFolder: false, hasOtherNames: false, robots: everything };
+    const settings = toSettings({}, 0);
+    const site = new URL(address);
+    const side = new LiveSide({ browsers, settings, site, credentials, veil, ...kind });
+    const visit = await side.visit('/', { browser: 'chromium', width: 400, scheme: 'light' });
+    const boxes = visit.kind === 'taken' ? visit.taken.elements : [];
+    names.push(boxes.map(([, , , , name]) => name).join());
+  }
+  assert.deepEqual(names, ['p#user-************', 'p#user-************']);
 });

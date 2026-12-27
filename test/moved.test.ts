@@ -81,6 +81,26 @@ for (const [name, [old, now]] of Object.entries(changes)) {
   });
 }
 
+test('finds a pixel of room in a frame, whatever part of a pixel it moves by', async (t) => {
+  const inside = (room: number) =>
+    `<iframe class="news" height="60" srcdoc="<style>p { padding-top: ${room}px }</style><p>Text"></iframe>`;
+  const make = (room: number, height = 0) => {
+    const banner = `<div class="banner" style="height: ${height}px; background: #fd0"></div>`;
+    const style = 'body { padding-top: 10.3px }';
+    const body = `${paragraphs(2)}${inside(room)}${paragraphs(2)}`;
+    return folder(t, { 'index.html': page((height > 0 ? banner : '') + body, style) });
+  };
+  const before = await make(4);
+  for (const height of [50.2, 50.4, 50.6, 50.8]) {
+    const args = ['compare', '--json', ...looks, before, await make(5, height)];
+    for (const { browser, changes: found } of results((await lookdrift(args)).out)) {
+      assert.ok(Array.isArray(found));
+      const names = found.map(({ element }) => `${element}`);
+      assert.ok(names.includes('iframe.news'), `${browser} ${height} ${names}`);
+    }
+  }
+});
+
 const fixed: Record<string, string> = {
   'placed from the top of the page': 'position: absolute',
   'fixed to the window': 'position: fixed',
@@ -99,7 +119,12 @@ for (const [name, style] of Object.entries(fixed)) {
       const after = await folder(t, { 'index.html': page(body) });
       const all = results((await lookdrift(['compare', '--json', ...looks, plain, after])).out);
       for (const { browser, changes: found } of all) {
-        assert.ok(Array.isArray(found) && found.length > 1, `${browser} ${mark}`);
+        assert.ok(Array.isArray(found));
+        const isTold = found.some(
+          ({ after: { x, y, width, height } }) =>
+            x <= 9 && y <= 200 && x + width >= 11 && y + height >= 202,
+        );
+        assert.ok(isTold, `${browser} ${mark}`);
       }
     }
   });

@@ -12,6 +12,14 @@ export interface Change {
   readonly after: Rect;
 }
 
+export const ends = ['content', 'window', 'cut'] as const;
+
+/**
+ * Why a picture of a page ends where it does: with its content, as high as the window, where room can
+ * be left over, or cut off because it is too long.
+ */
+export type End = (typeof ends)[number];
+
 /** A row where the same thing begins in both pictures. */
 export interface Hint {
   readonly x: number;
@@ -29,8 +37,7 @@ export interface Help {
   readonly isMisplaced?: (change: Change) => boolean;
   /** Where the page itself ends in both pictures. What is below it was hidden in parts that scroll. */
   readonly ends?: readonly [number, number];
-  /** Whether each page is as high as its window, so that room at its end can be left over. */
-  readonly fills?: readonly [boolean, boolean];
+  readonly endings?: readonly [End, End];
   /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
   readonly hasHiddenCause?: boolean;
 }
@@ -505,8 +512,7 @@ function withoutReturns(changes: Change[]): Change[] {
 
 /**
  * When one of the parts next to each other grows, the others get room below them. That room is a
- * consequence and is left out. Only the last room of a part can be one, and only when it makes up
- * for all of the growth.
+ * consequence and is left out. Only the last room of a part can be one.
  */
 function withoutEchoes(parts: Change[][], grown: number): Change[] {
   const real = parts.map(withoutReturns);
@@ -515,10 +521,8 @@ function withoutEchoes(parts: Change[][], grown: number): Change[] {
   }
   const growthOf = ({ before, after }: Change) => after.height - before.height;
   const echoes = real.map((changes) => {
-    const own = changes.reduce((sum, change) => sum + growthOf(change), 0);
     const last = [...changes].sort((one, other) => other.after.y - one.after.y)[0];
-    const isRoom = last?.kind === 'space' && growthOf(last) !== 0;
-    return isRoom && own === grown ? last : undefined;
+    return last?.kind === 'space' && growthOf(last) !== 0 ? last : undefined;
   });
   // Without a part that grew on its own, one of them is no echo: the smallest, and then the first.
   const isExplained = real.some((changes, at) => changes.length > 0 && !echoes[at]);
@@ -757,17 +761,13 @@ function tighten(change: Change, before: Picture, after: Picture): Change {
     : { kind: 'changed', before: narrow(change.before), after: narrow(change.after) };
 }
 
-/** Whether a change is empty room and nothing comes after it: a window that a page does not fill. */
-function isRoomBelow(change: Change, one: Part, other: Part): boolean {
-  const isLast = (rect: Rect, { picture, rect: page }: Part) => {
+/** Whether nothing comes after a change on both sides. */
+function isLast({ before, after }: Change, one: Part, other: Part): boolean {
+  const isEnd = (rect: Rect, { picture, rect: page }: Part) => {
     const y = rect.y + rect.height;
     return isPlain({ picture, rect: { ...page, y, height: page.y + page.height - y } });
   };
-  return (
-    isRoomOnly(change, one.picture, other.picture) &&
-    isLast(change.before, one) &&
-    isLast(change.after, other)
-  );
+  return isEnd(before, one) && isEnd(after, other);
 }
 
 /** Where the empty room at the end of a page begins, and the colour it has. */
@@ -832,10 +832,17 @@ export function compare(before: Picture, after: Picture, help?: Help): Change[] 
   const isTold = told.some((some) => some.length > 0) || help?.hasHiddenCause === true;
   const all = isTold ? told : found;
   const isCaused = all.flat().length > 1 || help?.hasHiddenCause === true;
-  const [fillsBefore, fillsAfter] = help?.fills ?? [true, true];
-  const isLeftOver = (change: Change, [a, b]: readonly [Part, Part]) =>
-    (change.before.height > change.after.height ? fillsBefore : fillsAfter) &&
-    isRoomBelow(change, a, b);
+  const [endingBefore, endingAfter] = help?.endings ?? ['window', 'window'];
+  const isLeftOver = (change: Change, [a, b]: readonly [Part, Part]) => {
+    const isLess = change.before.height > change.after.height;
+    // What was pushed over the edge where a picture is cut off is said in a note.
+    const isPushed = (isLess ? endingAfter : endingBefore) === 'cut';
+    // A window that a page does not fill.
+    const isRoom = (isLess ? endingBefore : endingAfter) === 'window';
+    return (
+      (isPushed || (isRoom && isRoomOnly(change, a.picture, b.picture))) && isLast(change, a, b)
+    );
+  };
   const real = all.flatMap((some, at) =>
     isCaused ? some.filter((change) => !isLeftOver(change, parts[at] ?? parts[0])) : some,
   );

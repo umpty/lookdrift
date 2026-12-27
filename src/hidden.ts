@@ -1,5 +1,5 @@
-import { type Change, differences, isDrawnAlike } from './compare.ts';
-import { cutLower, type Proof, pairElements, type View } from './elements.ts';
+import { type Change, differences, isDrawnAlike, roomAround } from './compare.ts';
+import { cutLower, isOneRow, type Proof, pairElements, type View } from './elements.ts';
 import type { Box } from './inpage.ts';
 import { near, type Rect } from './rect.ts';
 
@@ -125,13 +125,21 @@ function apart(moved: readonly Moved[], known: readonly Known[]): Change[] {
     if (!isHidden(shift)) {
       continue;
     }
-    const isBetween = (rect: Rect | undefined, from: number, until: number) =>
-      rect !== undefined && rect.y + rect.height > from + 1 && rect.y < until - 1;
-    const isKnown = [...known, ...found].some(
-      (place) =>
-        isBetween(place.after, other?.now[1] ?? 0, y + height) ||
-        isBetween(place.before, other?.old[1] ?? 0, one.old[1] + one.old[3]),
-    );
+    const isBetween = (rect: Rect | undefined, from: number, until: number) => {
+      if (!rect) {
+        return false;
+      }
+      // The place of empty room is not exact, so a little of it can be in the next gap.
+      const shared = Math.min(rect.y + rect.height, until) - Math.max(rect.y, from);
+      const least = Math.min(rect.height, until - from) / 2;
+      return rect.height === 0 ? rect.y > from + 1 && rect.y < until - 1 : shared > least;
+    };
+    const isKnown = [...known, ...found].some((place) => {
+      const isGone = (place.before?.height ?? 0) > (place.after?.height ?? 0);
+      return isGone || !place.after
+        ? isBetween(place.before, other?.old[1] ?? 0, one.old[1] + one.old[3])
+        : isBetween(place.after, other?.now[1] ?? 0, y + height);
+    });
     if (!isKnown) {
       const room = Math.round(Math.abs(shift));
       const [before, after] = [Math.floor(one.old[1]), Math.floor(y)];
@@ -147,24 +155,33 @@ function apart(moved: readonly Moved[], known: readonly Known[]): Change[] {
 }
 
 /**
- * Finds changes that do not show between the two pictures, because rounding hides them: when a page
- * moved by 37.6 pixels, what moved by 38.4 is drawn as far down. `told` are the changes and the
- * restless places that are known: what is near those is their consequence.
+ * Adds the changes that do not show between the two pictures, because rounding hides them: when a page
+ * moved by 37.6 pixels, what moved by 38.4 is drawn as far down. What is near a change or a restless
+ * place that is known is a consequence of that. Rows of a pixel that came or went because something
+ * between them moved are told by that thing.
  */
-export function hiddenChanges(
+export function withHidden(
   before: View,
   after: View,
   proofs: readonly Proof[],
-  told: readonly Known[],
+  told: readonly Change[],
+  restless: readonly Known[],
 ): Change[] {
   const moved = [...pairElements(before.elements, after.elements)]
     .map(([now, old]) => ({ old, now, down: now[1] - old[1] }))
     .filter(({ old, now }) => old[1] < before.page && now[1] < after.page);
   const isNear = (one: Rect | undefined, other: Rect) =>
     one !== undefined && near(one, other, reach);
+  const others = [...restless, ...told.filter((change) => !isOneRow(change))];
   const drawn = redrawn(before, after, moved, proofs).filter(
     (change) =>
-      !told.some((one) => isNear(one.before, change.before) || isNear(one.after, change.after)),
+      !others.some((one) => isNear(one.before, change.before) || isNear(one.after, change.after)),
   );
-  return [...drawn, ...apart(moved, [...told, ...drawn])];
+  const isPartOf = (row: Change) => {
+    const room = roomAround(before.picture, row.before);
+    return drawn.some((change) => near(room, change.before, reach));
+  };
+  const kept = told.filter((change) => !isOneRow(change) || !isPartOf(change));
+  const all = [...kept, ...drawn];
+  return [...all, ...apart(moved, [...restless, ...all])];
 }
