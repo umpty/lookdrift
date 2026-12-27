@@ -33,7 +33,15 @@ function result(path: string, element: string, colour = 0xff0000ff): Result {
   return {
     path,
     look,
-    outcome: { kind: 'compared', changes, unsteady: 0, restless: [], notes: [], pictures },
+    outcome: {
+      kind: 'compared',
+      changes,
+      unsteady: 0,
+      restless: [],
+      notes: [],
+      isPartial: false,
+      pictures,
+    },
   };
 }
 

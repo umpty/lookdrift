@@ -21,6 +21,8 @@ export interface Shared {
   readonly pages: readonly string[];
   readonly exclude: readonly string[];
   readonly most: number;
+  /** Whether the user chose that number, so that stopping there is what was asked for. */
+  readonly isMostChosen: boolean;
   readonly base: string;
   /** Undefined when the user left it to the program. */
   readonly jobs: number | undefined;
@@ -151,6 +153,7 @@ function toShared(values: Values): Shared {
     pages,
     exclude: values.exclude ?? [],
     most: number(values['max-pages'] ?? '100', 'max-pages', 1, 100_000),
+    isMostChosen: values['max-pages'] !== undefined,
     base: base(values.base ?? '/'),
     jobs: values.jobs === undefined ? undefined : number(values.jobs, 'jobs', 1, 16),
     ignoreRobots: values['ignore-robots'] ?? false,

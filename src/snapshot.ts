@@ -16,6 +16,8 @@ const largestBoxes = 20_000_000;
 export interface PictureEntry {
   readonly look: Look;
   readonly page: number;
+  readonly fills: boolean;
+  readonly isPartial: boolean;
   readonly unsteady: readonly Named[];
   readonly notes: readonly string[];
   /** The path of the other page that was shown. */
@@ -114,6 +116,8 @@ function readPicture(value: unknown): PictureEntry {
       scheme: oneOf(schemes)(look['scheme']),
     },
     page: whole(picture['page']),
+    fills: yes(picture['fills']),
+    isPartial: yes(picture['isPartial']),
     unsteady: listOf(picture['unsteady'], readArea),
     notes: listOf(picture['notes'], text),
     ...(picture['leads'] !== undefined && { leads: text(picture['leads']) }),
@@ -252,17 +256,10 @@ export class Snapshot implements Side {
     if (!picture) {
       return { kind: 'failed', reason: 'the snapshot has no picture of it' };
     }
-    const { unsteady, notes, leads, page: rows } = picture;
-    const name = pictureName(page.number, picture.look);
+    const { look: seen, ...rest } = picture;
+    const name = pictureName(page.number, seen);
     const [file, elements] = await Promise.all([this.#read(`${name}.png`), this.#boxes(name)]);
-    const taken = {
-      file,
-      elements,
-      page: rows,
-      unsteady,
-      notes,
-      ...(leads !== undefined && { leads }),
-    };
+    const taken = { ...rest, file, elements };
     return { kind: 'taken', links: [], taken };
   }
 

@@ -3,7 +3,7 @@ import type { Browsers } from './browsers.ts';
 import { drawCard } from './card.ts';
 import { nudgesTo } from './elements.ts';
 import { type Named, nameAreas } from './naming.ts';
-import { type LeftOut, leaveOut } from './pages.ts';
+import { type LeftOut, leaveOut, overLimit } from './pages.ts';
 import { decodePng, isEmpty } from './png.ts';
 import { eachPage, visitTwice } from './session.ts';
 import { looks, type Settings } from './settings.ts';
@@ -46,7 +46,7 @@ export async function takeSite(
         paths.push(path);
       } else {
         cut = true;
-        leaveOut(leftOut, `not visited, over the limit of ${most} pages`, path);
+        leaveOut(leftOut, overLimit(most), path);
       }
     }
   };
@@ -83,12 +83,14 @@ export async function takeSite(
         progress(++done, paths.length * 2);
         return;
       }
-      const { file, unsteady, notes, leads, page } = visit.taken;
+      const { file, unsteady, notes, leads, page, fills, isPartial } = visit.taken;
       isBlank ||= isEmpty(file);
       await writer.picture(pictureName(number, look), visit.taken);
       pictures.push({
         look,
         page,
+        fills,
+        isPartial,
         file: hash('sha256', file),
         unsteady: [...unsteady],
         notes,
@@ -107,9 +109,14 @@ export async function takeSite(
       const nudge = nudgesTo(first.elements, one.look.browser);
       const visit = await second.visit(path, one.look, nudge);
       if (visit.kind === 'taken' && hash('sha256', visit.taken.file) !== one.file) {
-        const { file, elements, page } = visit.taken;
-        const old = { picture: decodePng(first.file), elements: first.elements, page: one.page };
-        const now = { picture: decodePng(file), elements, page };
+        const { file, elements, page, fills } = visit.taken;
+        const old = {
+          picture: decodePng(first.file),
+          elements: first.elements,
+          page: one.page,
+          fills: one.fills,
+        };
+        const now = { picture: decodePng(file), elements, page, fills };
         const moving = drift(old, now, proofsOf(visit.taken)).map(({ before }) => before);
         one.unsteady.push(...nameAreas(first.elements, moving));
       }

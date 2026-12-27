@@ -38,6 +38,7 @@ test('reads every choice', () => {
     pages: ['/a', '/c'],
     exclude: ['/x/*'],
     most: 7,
+    isMostChosen: true,
     base: '/docs/',
     jobs: 3,
     ignoreRobots: true,

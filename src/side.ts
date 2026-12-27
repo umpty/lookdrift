@@ -2,7 +2,7 @@ import { addressIn, pathIn } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { Cache } from './cache.ts';
 import { type Change, compare } from './compare.ts';
-import { helpFrom, type View } from './elements.ts';
+import { helpFrom, type Proof, type View } from './elements.ts';
 import type { Box, Link } from './inpage.ts';
 import { type Named, nameAreas } from './naming.ts';
 import { UsageError } from './options.ts';
@@ -28,6 +28,10 @@ export interface Taken {
   readonly elements: readonly Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
+  /** Whether the page is as high as its window. */
+  readonly fills: boolean;
+  /** Whether most of the page did not fit in the picture. */
+  readonly isPartial: boolean;
   readonly notes: readonly string[];
   /** The path of the other page that was shown instead of the one that was asked for. */
   readonly leads?: string;
@@ -54,13 +58,17 @@ export interface Side {
 }
 
 /** What differs between two takes of one page. */
-export function drift(before: View, after: View, proofs: readonly View[]): Change[] {
+export function drift(before: View, after: View, proofs: readonly Proof[]): Change[] {
   return compare(before.picture, after.picture, helpFrom(before, after, proofs));
 }
 
 /** The pictures of a take after it was moved. */
-export function proofsOf({ nudged = [] }: Taken): View[] {
-  return nudged.map(({ file, elements, page }) => ({ picture: decodePng(file), elements, page }));
+export function proofsOf({ nudged = [] }: Taken): Proof[] {
+  return nudged.map(({ file, still, ...view }) => ({
+    ...view,
+    picture: decodePng(file),
+    still: still.map(([x, y, width, height]) => ({ x, y, width, height })),
+  }));
 }
 
 const plainName = (name: string) => name.replace(/(\/index)?\.html?$|\/$/, '');
@@ -209,8 +217,10 @@ export class LiveSide implements Side {
       return { kind: 'failed', reason: 'the browser gave no picture' };
     }
     const elements = clear(shot.elements);
-    const { page } = shot;
-    const views = shot.files.map((one) => ({ picture: decodePng(one), elements, page }));
+    const { page, fills, isPartial } = shot;
+    const views = shot.files.map((one) => ({
+      ...{ picture: decodePng(one), elements, page, fills },
+    }));
     const [last, ...others] = views.reverse();
     const moving = last ? others.flatMap((one) => drift(last, one, [])) : [];
     const unsteady = nameAreas(
@@ -221,7 +231,7 @@ export class LiveSide implements Side {
     const leads = isOtherPage ? { leads: veil.text(ended) } : {};
     return {
       kind: 'taken',
-      taken: { file, unsteady, elements, page, notes, nudged, ...leads },
+      taken: { file, unsteady, elements, page, fills, isPartial, notes, nudged, ...leads },
       links: shot.links,
     };
   }

@@ -26,6 +26,7 @@ test('does not compare a site with itself', async (t) => {
     [real, named(to, 'site.localhost'), /leads to another site/],
     [old, old, /both sides are/i],
     [real, real.slice(0, -1), /both sides are/i],
+    [old, named(old, 'localhost'), /both sides are/i],
   ];
   for (const [before, after, message] of sides) {
     const { status, out, err } = await lookdrift(['compare', ...quick, before, after]);
@@ -229,6 +230,25 @@ test('remembers a page that was asked for and is not there', async (t) => {
   const compared = await lookdrift(['compare', snapshot, directory]);
   assert.equal(compared.status, 3, compared.out + compared.err);
   assert.match(compared.err, /: \/none/);
+});
+
+test('is not content with the first hundred pages unless that was asked for', async (t) => {
+  const listener: RequestListener = ({ url = '' }, response) => {
+    if (url === '/sitemap.xml') {
+      const pages = Array.from({ length: 101 }, (_, at) => `<url><loc>/p${at}</loc></url>`);
+      response.end(`<urlset>${pages.join('')}</urlset>`);
+    } else if (url === '/') {
+      html(response, page('Text'));
+    } else {
+      response.writeHead(404).end();
+    }
+  };
+  const sides = [await site(t, listener), await site(t, listener)];
+  const stopped = await lookdrift(['compare', ...quick, ...sides]);
+  assert.equal(stopped.status, 3, stopped.err);
+  assert.match(stopped.err, /not visited, over the limit of 100 pages: \/p99 {2}\/p100\n/);
+  const chosen = await lookdrift(['compare', ...quick, '--max-pages', '2', ...sides]);
+  assert.equal(chosen.status, 0, chosen.err);
 });
 
 test('sees the status of the page that a script goes on to', async (t) => {

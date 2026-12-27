@@ -92,7 +92,9 @@ export class Summary {
     }
   }
 
-  addLeftOut(leftOut: LeftOut): void {
+  /** `failing` is the reason that makes the run unfinished. */
+  addLeftOut(leftOut: LeftOut, failing?: string): void {
+    this.failures += failing !== undefined && leftOut.has(failing) ? 1 : 0;
     for (const [reason, paths] of leftOut) {
       for (const path of paths) {
         this.#note(reason, path);
@@ -103,6 +105,10 @@ export class Summary {
   #compared(path: string, look: Look | undefined, outcome: Outcome & { kind: 'compared' }): void {
     for (const note of outcome.notes) {
       this.#note(note, path, look);
+    }
+    if (outcome.isPartial) {
+      this.failures++;
+      this.#note('not compared for the most part, because it is too large', path, look);
     }
     if (outcome.leads !== undefined) {
       const known = this.#leads.get(outcome.leads) ?? new Set();

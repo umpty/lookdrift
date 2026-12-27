@@ -1,5 +1,5 @@
 import { comparePage, type Outcome } from './comparison.ts';
-import { type LeftOut, leaveOut } from './pages.ts';
+import { type LeftOut, leaveOut, overLimit } from './pages.ts';
 import { type Look, looks, type Settings } from './settings.ts';
 import type { Side, Visit } from './side.ts';
 
@@ -75,7 +75,7 @@ export async function compareSites(
       if (paths.length < most) {
         paths.push(path);
       } else {
-        leaveOut(leftOut, `not visited, over the limit of ${most} pages`, path);
+        leaveOut(leftOut, overLimit(most), path);
       }
     }
   };

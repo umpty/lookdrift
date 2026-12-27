@@ -42,7 +42,14 @@ added  div.sale
 Report in lookdrift.html
 ```
 
-Each side is an address or a folder with a built site. Without other choices every page is looked at in Chromium, Firefox and WebKit, 390, 820 and 1440 pixels wide, in light and in dark. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. `--report` gives it another name and `--no-report` leaves it out. The exit code is 0 without differences, 1 with, 2 for a wrong call and 3 when something could not be compared.
+Each side is an address or a folder with a built site. Without other choices every page is looked at in Chromium, Firefox and WebKit, 390, 820 and 1440 pixels wide, in light and in dark. The report is one file with the old and new picture of each difference side by side, and the same change on many pages is in it once. `--report` gives it another name and `--no-report` leaves it out. The exit code is 0 when all that was asked for was seen and is the same, 1 with differences, 2 for a wrong call and 3 when something could not be seen or compared. So it is 3 when
+
+- a page fails, is empty on both sides, or changes by itself for more than half, also in one of the browsers, widths or schemes only
+- a page that you asked for is not there, or leads to another page
+- several pages lead to the same other page, as they do when a session has expired
+- a page leads to another one on one side only
+- there are more than 100 pages and you did not set `--max-pages`
+- both sides turn out to be the same site, or an address leads to another site or port
 
 When the old version will be gone, take its pictures first:
 
@@ -64,7 +71,7 @@ lookdrift compare --base /docs/ https://example.com/docs/ ./dist
 
 ### Which pages
 
-Those in the sitemap, which is found through `robots.txt` or at `/sitemap.xml`. Without a sitemap it follows the links on the pages. From a folder it takes every HTML file. It stays on the site, below the path you give, and stops after 100 pages unless `--max-pages` says more.
+Those in the sitemap, which is found through `robots.txt` or at `/sitemap.xml`. Without a sitemap it follows the links on the pages. From a folder it takes every HTML file, and `/about.html` in a folder is the same page as `/about` or `/about/` on a site. It stays on the site, below the path you give, and stops after 100 pages unless `--max-pages` says more.
 
 On a site that is not on this machine it keeps to `robots.txt`, also to its `Crawl-delay`. A test version often forbids everything there: use `--ignore-robots` for a site of your own. It only opens addresses. Nothing is pressed or filled in, and links with a query or to a path such as `/logout` are not followed.
 
@@ -74,11 +81,20 @@ On a site that is not on this machine it keeps to `robots.txt`, also to its `Cra
 - Animations are at their end, or at their start when they have none. Films are not played.
 - The program scrolls through the page first, so that everything that waits for that has loaded, and waits for fonts and images.
 - Advertisements and visitor counters are not loaded, and the cookie notices of known services are hidden. `--show-notices` shows them.
-- When two pictures still differ, both sides are taken again, up to three times. What a page changes by itself is taken out.
+- When two pictures still differ, both sides are taken again, up to three times, and up to six when something changed right beside a part that changes by itself. Such a part is taken out.
+- What moved by part of a pixel is drawn a little different. The page is then moved back and taken once more, and only what is drawn exactly as before is not a change.
 
-What was left out is always named, in a line that starts with `note:`.
+There is no tolerance to set. One pixel counts, and a colour counts from a step of 3 out of 255, or of 1 where half of an area of 8 by 8 pixels has it.
 
-There is no tolerance to set. One pixel counts, and a colour counts from a step of 3 out of 255, or of 1 where half of an area of 8 by 8 pixels has it. Where something moved, what is only rounded or smoothed in another way is not a change, and a single pixel of room there can be taken for rounding too.
+### What it does not see
+
+What was left out is always named, in a line that starts with `note:`, with the page, the place, and the browser when it was not in all of them.
+
+- Parts of a page that scroll on their own, such as a sidebar or a frame, are scrolled through and compared below the page. What is hidden to the side is named and not looked at, and so is what is left after 24 steps in one part or 60 on a page.
+- Nothing is pointed at or pressed, so another look of a button under the mouse, a menu that opens or a focus ring is never seen, and not named either.
+- When a login page is shown at the address of the page itself, without leading there, it is a page like any other.
+- The empty room next to a part that changes its height by itself, such as an advertisement, counts as part of it.
+- A page is cut off at 30,000 pixels, or at three times the width of the window.
 
 ### What moved is not a difference
 
@@ -129,7 +145,9 @@ Put the credentials in a file that only you can read, by the address of the site
 lookdrift compare --credentials credentials.json https://example.com https://staging.example.com
 ```
 
-Everything in it is optional. In a pipeline, the same text can be in the variable `LOOKDRIFT_CREDENTIALS`. Credentials are sent to that address only, and are never in the output, the report or a snapshot. What the pages show to somebody who is signed in is in the pictures.
+Everything in it is optional. In a pipeline, the same text can be in the variable `LOOKDRIFT_CREDENTIALS`. The password is sent to that address only. Cookies are too, but browsers do not tell the ports of a host apart: they also go to another port of the same host when a page loads something from there.
+
+Passwords and the values of cookies are taken out of everything that is written, also when a page repeats them in a link or a name, and also as part of an address, HTML or base64. A page with one in its address is not visited, and named. What is shorter than 6 characters is not taken out, and the program says so. **Pictures are not cleaned**: what the pages show to somebody who is signed in is in the report and the snapshot, so treat those like the site itself.
 
 ### JSON
 
@@ -142,7 +160,10 @@ Everything in it is optional. In a pipeline, the same text can be in the variabl
 | `state` | `compared`, `added` or `removed` for a page that came or went, `answers` for a page that shows on one side only, `missing` on both sides, `failed`, or `left out` |
 | `changes` | For `compared`: a list with `kind` (`changed`, `added`, `removed`, or `space` for empty room that came or went), `element`, and `before` and `after` with `x`, `y`, `width` and `height` |
 | `unsteady` | For `compared`: the part of the picture that changes by itself and was not compared, from 0 to 1 |
-| `notes` | For `compared`: what else was left out |
+| `restless` | For `compared`: where that is, a list with `element`, `x`, `y`, `width` and `height` |
+| `leads` | For `compared`: the path of the other page that both sides showed |
+| `isPartial` | For `compared`: whether most of the page did not fit in the picture |
+| `notes` | For `compared`, and for `failed` when there is something to tell: what else was left out |
 | `reason` | For `failed` and `left out` |
 | `before`, `after` | For `answers`: what each side does |
 

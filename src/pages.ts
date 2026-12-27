@@ -8,6 +8,8 @@ import type { Credentials } from './take.ts';
 /** Why pages were left out, with their paths. */
 export type LeftOut = Map<string, Set<string>>;
 
+export const overLimit = (most: number) => `not visited, over the limit of ${most} pages`;
+
 export function leaveOut(leftOut: LeftOut, reason: string, path: string): void {
   leftOut.set(reason, (leftOut.get(reason) ?? new Set()).add(path));
 }

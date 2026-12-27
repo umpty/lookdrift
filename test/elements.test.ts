@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Change } from '../src/compare.ts';
+import { type Change, compare } from '../src/compare.ts';
 import { helpFrom, nudgesTo } from '../src/elements.ts';
 import type { Box } from '../src/inpage.ts';
+import type { Rect } from '../src/rect.ts';
 import { Canvas } from './drawing.ts';
 
 const top: Box = [0, 10, 100, 20, 'p.top', 1];
@@ -19,6 +20,8 @@ interface Moves {
   readonly after: Box[];
   /** What the new page shows when its shift is undone. */
   readonly undone?: Canvas;
+  /** What did not go along. */
+  readonly still?: Rect[];
 }
 
 const old: Box[] = [top, middle, bottom];
@@ -32,10 +35,16 @@ function drawn(height = 120): Canvas {
   return canvas;
 }
 
-function isNothing(change: Change, { after, undone }: Moves): boolean {
-  const before = { picture: drawn(), elements: old, page: 120 };
-  const now = { picture: new Canvas(100, 130), elements: after, page: 130 };
-  const proof = undone && { picture: undone, elements: old, page: undone.height };
+function isNothing(change: Change, { after, undone, still = [] }: Moves): boolean {
+  const before = { picture: drawn(), elements: old, page: 120, fills: false };
+  const now = { picture: new Canvas(100, 130), elements: after, page: 130, fills: false };
+  const proof = undone && {
+    picture: undone,
+    elements: old,
+    page: undone.height,
+    fills: false,
+    still,
+  };
   return helpFrom(before, now, proof ? [proof] : []).isNothing(change);
 }
 
@@ -78,9 +87,34 @@ test('takes for a change what moved otherwise than its elements', () => {
   assert.ok(!isNothing(row, { after: uneven, undone: drawn() }));
 });
 
-test('takes more than a row for a change', () => {
-  const rows = { ...row, after: { ...row.after, height: 2 } };
+test('proves nothing where something stayed when the page was moved', () => {
+  const rect = { x: 20, y: 52, width: 1, height: 1 };
+  assert.ok(!isNothing(same, { after: all(5.4), undone: drawn(), still: [rect] }));
+  assert.ok(isNothing(same, { after: all(5.4), undone: drawn(), still: [{ ...rect, y: 90 }] }));
+});
+
+test('takes more than a few rows for a change', () => {
+  const rows = { ...row, after: { ...row.after, height: 5 } };
   assert.ok(!isNothing(rows, { after: all(5.4), undone: drawn() }));
+});
+
+test('tells what came in a box of a fixed height, and not what it pushed down', () => {
+  const page = (down: number) => {
+    const canvas = new Canvas(900, 800);
+    canvas.fill({ x: 20, y: 100, width: 200, height: down }, 0xff2244cc);
+    const elements: Box[] = [];
+    for (let line = 0; line < 6; line++) {
+      const y = 110 + down + line * 40;
+      canvas.text(20, y, 60, 10 + line);
+      elements.push([20, y - 5, 200, 22, 'p', line]);
+    }
+    canvas.fill({ x: 0, y: 780, width: 900, height: 20 }, 0xff884400);
+    return { picture: canvas, elements, page: 800, fills: true };
+  };
+  const [before, after] = [page(0), page(30)];
+  const help = helpFrom(before, after, []);
+  const kinds = compare(before.picture, after.picture, help).map(({ kind }) => kind);
+  assert.deepEqual(kinds, ['space']);
 });
 
 test('undoes the shifts that most elements have', () => {

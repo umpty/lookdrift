@@ -195,3 +195,17 @@ test('does not leave out a consequence when its cause is not told', () => {
   assert.equal(compare(draw(), after, help).length, 1);
   assert.equal(compare(draw(), after, { ...help, hasHiddenCause: true }).length, 0);
 });
+
+test('leaves out room at the end only where a page has to fill its window', () => {
+  const page = (end: number, colour: number) => {
+    const canvas = new Canvas(600, 700 + end);
+    canvas.text(20, 40, 300, 5, colour);
+    return canvas.text(20, 600, 300, 6);
+  };
+  const [before, after] = [page(0, black), page(30, 0xff0000ff)];
+  const help = { hints: [], isNothing: () => false, hasHiddenCause: true };
+  const count = (fills: [boolean, boolean]) => compare(before, after, { ...help, fills }).length;
+  assert.equal(count([false, false]), 2);
+  assert.equal(count([true, false]), 2);
+  assert.equal(count([false, true]), 1);
+});

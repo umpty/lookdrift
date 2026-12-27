@@ -1,6 +1,7 @@
 import { visible } from './address.ts';
 import { count } from './count.ts';
 import { type Command, toSettings, UsageError } from './options.ts';
+import { overLimit } from './pages.ts';
 import { SnapshotWriter } from './snapshot.ts';
 import { identify } from './source.ts';
 import { Summary } from './summary.ts';
@@ -53,11 +54,12 @@ export async function takeCommand(
   const summary = new Summary();
   for (const page of pages) {
     if (page.kind === 'taken') {
-      for (const { look, notes, unsteady, leads } of page.pictures) {
+      for (const { look, notes, unsteady, leads, isPartial } of page.pictures) {
         const outcome = {
           kind: 'compared',
           changes: [],
           notes,
+          isPartial,
           unsteady: 0,
           restless: unsteady,
           ...(leads !== undefined && { leads }),
@@ -69,7 +71,7 @@ export async function takeCommand(
       summary.add({ path: page.path, outcome });
     }
   }
-  summary.addLeftOut(tools.leftOut);
+  summary.addLeftOut(tools.leftOut, shared.isMostChosen ? undefined : overLimit(shared.most));
   summary.demand(shared.pages);
   world.err.write(describeUnchecked(summary, settings));
   if (taken.length === 0) {

@@ -46,7 +46,7 @@ export async function site(test: TestContext, listener: RequestListener): Promis
 
 /** The same site under another name, because a site is not compared with itself. */
 export function alias(address: string): string {
-  return address.replace('127.0.0.1', 'localhost');
+  return address.replace('127.0.0.1', 'other.localhost');
 }
 
 export interface Ran {

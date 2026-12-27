@@ -100,6 +100,8 @@ test('compares the top of a page that is too large, and says so', async (t) => {
     'index.html': page('<div style="width: 9000px; height: 900000px; background: #08c">Text'),
   });
   const { status, err } = await lookdrift(['compare', ...quick, directory, directory]);
-  assert.equal(status, 0);
+  assert.equal(status, 3);
   assert.match(err, /^note: cut off at 18750 pixels: \/$/m);
+  assert.match(err, /^note: cut off at 2400 pixels from the left: \/$/m);
+  assert.match(err, /^note: not compared for the most part, because it is too large: \/$/m);
 });

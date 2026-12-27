@@ -20,6 +20,9 @@ export interface Nudged {
   readonly file: Buffer;
   readonly elements: readonly inpage.Box[];
   readonly page: number;
+  readonly fills: boolean;
+  /** Where the things are that did not go along, as `[x, y, width, height]`. */
+  readonly still: readonly (readonly [number, number, number, number])[];
 }
 
 /** Decides by how much to move a page for more pictures, from where its elements are. */
@@ -33,6 +36,10 @@ export interface Shot {
   readonly elements: readonly inpage.Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
+  /** Whether the page is as high as its window. */
+  readonly fills: boolean;
+  /** Whether most of the page did not fit in the picture. */
+  readonly isPartial: boolean;
   readonly links: readonly inpage.Link[];
   readonly notes: readonly string[];
   readonly nudged: readonly Nudged[];
@@ -321,7 +328,18 @@ function isGif(request: Request): boolean {
 /** The other browsers have a setting that keeps moving pictures still. WebKit has none. */
 async function answerStill(route: Route): Promise<void> {
   try {
-    const response = await route.fetch({ timeout: loadTime });
+    const request = route.request();
+    const url = new URL(request.url());
+    // Browsers know that every name below localhost is this machine. This request does not come from one.
+    const isHere = url.hostname.endsWith('.localhost');
+    const headers = { ...(await request.allHeaders()), host: url.host };
+    if (isHere) {
+      url.hostname = 'localhost';
+    }
+    const response = await route.fetch({
+      timeout: loadTime,
+      ...(isHere && { url: url.href, headers }),
+    });
     await route.fulfill({ response, body: firstFrame(await response.body()) });
   } catch {
     await route.continue();
@@ -377,8 +395,9 @@ async function complete(
   look: Look,
   time: PageTime,
   taken: readonly Buffer[],
-): Promise<Pick<Shot, 'files' | 'elements' | 'page' | 'notes'>> {
+): Promise<Pick<Shot, 'files' | 'elements' | 'page' | 'fills' | 'notes'>> {
   const size = pictureSize(await page.evaluate(inpage.size), look);
+  const fills = size.height === (page.viewportSize()?.height ?? 0);
   const room = Math.min(tallest, Math.floor(mostPixels / size.width)) - size.height;
   const opened = await openAreas(page, size, room, () => time.run([scrollTime]));
   const { areas, strips, pictures, boxes, notes } = opened;
@@ -388,7 +407,7 @@ async function complete(
     pictures.length > 0
       ? taken.map((file) => encodePng(stack(decodePng(file), pictures), 1))
       : taken;
-  return { files, elements: [...seen, ...boxes], page: size.height, notes };
+  return { files, elements: [...seen, ...boxes], page: size.height, fills, notes };
 }
 
 async function photograph(
@@ -448,11 +467,15 @@ async function portray(
   notes.push(...(await hideParts(page, settings)));
   const taken = await steadyPictures(page, look);
   const whole = await page.evaluate(inpage.size);
-  const { height } = pictureSize(whole, look);
+  const { width, height } = pictureSize(whole, look);
   if (whole.height > height) {
     notes.push(`cut off at ${height} pixels`);
   }
-  const { files, elements, page: rows, notes: hidden } = await complete(page, look, time, taken);
+  if (whole.width > width) {
+    notes.push(`cut off at ${width} pixels from the left`);
+  }
+  const isPartial = whole.height > 2 * height || whole.width > 2 * width;
+  const { notes: hidden, ...shot } = await complete(page, look, time, taken);
   notes.push(...hidden);
   if (await page.evaluate(inpage.hasFilm)) {
     notes.push('film not played');
@@ -462,17 +485,18 @@ async function portray(
   const [address, links] = [page.url(), await page.evaluate(inpage.links)];
   const nudged: Nudged[] = [];
   const end = Date.now() + nudgeTime;
-  for (const by of nudge?.(elements) ?? []) {
+  for (const by of nudge?.(shot.elements) ?? []) {
     if (Date.now() > end) {
       break;
     }
-    await page.evaluate(inpage.nudge, by);
+    const still = await page.evaluate(inpage.nudge, by);
+    if (!still) {
+      break;
+    }
     await within(frameTime, page.evaluate(inpage.frame));
     const file = (await steadyPictures(page, look)).slice(-1);
     const moved = await complete(page, look, time, file);
-    nudged.push(
-      ...moved.files.map((one) => ({ file: one, elements: moved.elements, page: moved.page })),
-    );
+    nudged.push(...moved.files.map((one) => ({ ...moved, still, file: one })));
   }
-  return { address, files, elements, page: rows, links, notes, nudged };
+  return { ...shot, address, isPartial, links, notes, nudged };
 }

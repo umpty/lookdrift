@@ -57,7 +57,9 @@ export async function run(args: string[], given: Given): Promise<number> {
       err.write(`lookdrift: a picture cannot be read: ${error.message}\n`);
       return exitCodes.unfinished;
     }
-    throw error;
+    // Exit code 1 would say that there are differences.
+    err.write(`lookdrift: unexpected: ${error instanceof Error ? error.stack : String(error)}\n`);
+    return exitCodes.unfinished;
   } finally {
     await Promise.allSettled([...cleanup].map((clean) => clean()));
     cleanup.clear();

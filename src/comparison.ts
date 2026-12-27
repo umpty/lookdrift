@@ -1,5 +1,6 @@
 import { type Change, compare, isBlank, isRoomOnly, roomAround, without } from './compare.ts';
-import { helpFrom, isOneRow, nudgesTo, pairElements, type View } from './elements.ts';
+import { helpFrom, isOneRow, nudgesTo, type Proof, pairElements, type View } from './elements.ts';
+import { hiddenChanges } from './hidden.ts';
 import type { Box } from './inpage.ts';
 import { type Named, nameAreas, nameChange } from './naming.ts';
 import { decodePng, isEmpty, type Picture } from './png.ts';
@@ -29,6 +30,8 @@ export type Outcome =
       readonly notes: readonly string[];
       /** The path of the other page that both sides showed. */
       readonly leads?: string;
+      /** Whether most of the page did not fit in the picture. */
+      readonly isPartial: boolean;
       readonly pictures?: Pair;
     }
   | { readonly kind: 'added' | 'removed' | 'missing' }
@@ -132,7 +135,7 @@ class Takes {
   /** How much more room there was in later takes, and where. */
   readonly grown: { readonly at: Named; readonly by: number }[] = [];
   /** The pictures of the page after it was moved. */
-  readonly proofs: View[] = [];
+  readonly proofs: Proof[] = [];
   #steady: { readonly areas: number; readonly picture: Picture };
 
   constructor(side: Side, first: Taken) {
@@ -145,8 +148,8 @@ class Takes {
   }
 
   get view(): View {
-    const { elements, page } = this.first;
-    return { picture: this.picture, elements, page };
+    const { elements, page, fills } = this.first;
+    return { picture: this.picture, elements, page, fills };
   }
 
   /** The first picture without what changes by itself. */
@@ -167,10 +170,10 @@ class Takes {
     if (visit?.kind !== 'taken') {
       return;
     }
-    const { file, elements, page } = visit.taken;
+    const { file, elements, page, fills } = visit.taken;
     const picture = decodePng(file);
     const proofs = proofsOf(visit.taken);
-    for (const { before, after } of drift(this.view, { picture, elements, page }, proofs)) {
+    for (const { before, after } of drift(this.view, { picture, elements, page, fills }, proofs)) {
       const [at] = nameAreas(this.first.elements, [before]);
       if (at) {
         this.areas.push(at);
@@ -206,14 +209,18 @@ function isOwnRoom(change: Change, old: Takes, now: Takes): boolean {
   const grown = change.after.height - change.before.height;
   const [least, most] = old.range(change.before);
   const [low, high] = now.range(change.after);
-  return (least < most || low < high) && grown + low <= most && grown + high >= least;
+  return (
+    (least < most || low < high) &&
+    grown + low <= most + besideGap &&
+    grown + high >= least - besideGap
+  );
 }
 
 /**
  * Leaves out the rows that only came or went by rounding, but have another change next to them. What
  * is in that change is told already, so the rest has to be drawn as before.
  */
-function withoutRows(changes: Change[], old: View, now: View, proofs: readonly View[]): Change[] {
+function withoutRows(changes: Change[], old: View, now: View, proofs: readonly Proof[]): Change[] {
   const others = changes.filter((change) => !isOneRow(change));
   if (others.length === 0 || others.length === changes.length) {
     return changes;
@@ -253,9 +260,10 @@ export async function comparePage(
   if (isEmpty(one.file) && isEmpty(other.file)) {
     return { kind: 'failed', reason: 'there is nothing to see', notes };
   }
-  const leads = one.leads === undefined ? {} : { leads: one.leads };
+  const isPartial = one.isPartial || other.isPartial;
+  const about = { notes, isPartial, ...(one.leads !== undefined && { leads: one.leads }) };
   if (one.file.equals(other.file)) {
-    return { kind: 'compared', changes: [], unsteady: 0, restless: [], notes, ...leads };
+    return { kind: 'compared', changes: [], unsteady: 0, restless: [], ...about };
   }
   const [old, now] = [new Takes(before, one), new Takes(after, other)];
   const [a, b] = [old.picture, now.picture];
@@ -276,9 +284,15 @@ export async function comparePage(
     const isAlike = old.pictures.some((left) => now.pictures.some((right) => isSame(left, right)));
     const help = { ...helpFrom(...views, now.proofs), hasHiddenCause };
     const found = isAlike ? [] : compare(steadyBefore, steadyAfter, help);
-    changes = withoutRows(found, ...views, now.proofs).filter(
+    const told = withoutRows(found, ...views, now.proofs).filter(
       (change) => !isOwnRoom(change, old, now),
     );
+    const restless = [
+      ...old.areas.map((rect) => ({ before: rect })),
+      ...now.areas.map((rect) => ({ after: rect })),
+    ];
+    const hidden = isAlike ? [] : hiddenChanges(...views, now.proofs, [...told, ...restless]);
+    changes = [...told, ...hidden];
     if (changes.length === 0 || (!hasHiddenCause && round >= believed && round >= rounds - 1)) {
       break;
     }
@@ -294,8 +308,7 @@ export async function comparePage(
     changes: named(changes, one, other, { before: a, after: b }),
     unsteady,
     restless: [...now.areas, ...old.areas],
-    notes,
-    ...leads,
+    ...about,
     ...(changes.length > 0 && { pictures: { before: a, after: b } }),
   };
 }

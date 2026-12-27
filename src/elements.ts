@@ -1,5 +1,5 @@
 import { align } from './align.ts';
-import { type Change, type Help, type Hint, isDrawnAlike, roomAround } from './compare.ts';
+import { type Change, type Help, type Hint, isBlank, isDrawnAlike, roomAround } from './compare.ts';
 import type { Box } from './inpage.ts';
 import type { Picture } from './png.ts';
 import { near, type Rect } from './rect.ts';
@@ -16,6 +16,8 @@ const sliver = 0.002;
 const nearly = 0.03;
 const mostNudges = 6;
 const farthest = 400;
+/** By how many rows rounding can make a change higher, where something is cut off. */
+const mostGrown = 4;
 
 function rectOf([x, y, width, height]: Box): Rect {
   return { x, y, width, height };
@@ -85,7 +87,9 @@ function misplaced(pairs: ReadonlyMap<Box, Box>): (change: Change) => boolean {
 
 /** The elements that decide how an area is drawn: those in it, or else the smallest around it. */
 function deciding(boxes: readonly Box[], area: Rect): Box[] {
-  const touching = boxes.filter((box) => near(rectOf(box), area, reach));
+  const close = boxes.filter((box) => near(rectOf(box), area, reach));
+  const over = close.filter((box) => near(rectOf(box), area, -1));
+  const touching = over.length > 0 ? over : close;
   const inside = touching.filter((box) => !contains(rectOf(box), area));
   if (inside.length > 0) {
     return inside;
@@ -93,8 +97,19 @@ function deciding(boxes: readonly Box[], area: Rect): Box[] {
   return touching.sort((one, other) => one[2] * one[3] - other[2] * other[3]).slice(0, 1);
 }
 
-/** The elements right above and right below an empty line. */
-function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Box[] {
+/** An element with the edge that tells how far it moved: 0 for its top, 1 for its bottom. */
+interface Edge {
+  readonly box: Box;
+  readonly end: 0 | 1;
+}
+
+const edgeOf = ([, y, , height]: Box, end: 0 | 1) => y + end * height;
+
+/**
+ * The elements right above and right below an empty line, with their edges on that side. The top of
+ * something that grew tells nothing about what is below it.
+ */
+function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Edge[] {
   let above: Box | undefined;
   let below: Box | undefined;
   for (const box of boxes) {
@@ -107,12 +122,15 @@ function neighbours(boxes: readonly Box[], { x, y, width, height }: Rect): Box[]
       }
     }
   }
-  return [above, below].filter((box) => box !== undefined);
+  return [
+    ...(above ? [{ box: above, end: 1 } as const] : []),
+    ...(below ? [{ box: below, end: 0 } as const] : []),
+  ];
 }
 
-function movedBy(box: Box, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
+function movedBy({ box, end }: Edge, pairs: ReadonlyMap<Box, Box>): Moved | undefined {
   const old = pairs.get(box);
-  return old && { down: box[1] - old[1], right: box[0] - old[0] };
+  return old && { down: edgeOf(box, end) - edgeOf(old, end), right: box[0] - old[0] };
 }
 
 /** How far all of them moved down, when that is the same for all. */
@@ -160,6 +178,14 @@ export interface View {
   readonly elements: readonly Box[];
   /** The rows of the page itself. Below it is what was hidden in parts that scroll. */
   readonly page: number;
+  /** Whether the page is as high as its window. */
+  readonly fills: boolean;
+}
+
+/** A picture of the new page after it was moved. */
+export interface Proof extends View {
+  /** Where the things were that did not go along. A change there is not proven to be nothing. */
+  readonly still: readonly Rect[];
 }
 
 /**
@@ -193,7 +219,7 @@ function withNeighbours(
  * A part of a picture, `whole` rows lower. What is not compared in the new page, which is `down` lower
  * itself, is not compared here either. Undefined when it is outside of the picture.
  */
-function cutLower(
+export function cutLower(
   picture: Picture,
   { x, y, width, height }: Rect,
   whole: number,
@@ -227,29 +253,37 @@ function provenFilter(
   { picture: before, elements: boxesBefore, page }: View,
   { picture: after, elements: boxesAfter, page: pageAfter }: View,
   pairs: ReadonlyMap<Box, Box>,
-  proofs: readonly View[],
+  proofs: readonly Proof[],
 ): (change: Change) => boolean {
   const known = boxesAfter.filter((box) => pairs.has(box));
   // What was hidden in a part that scrolls is not next to the end of the page.
   const inPage = known.filter(([, y]) => y < pageAfter);
   const hidden = known.filter(([, y]) => y >= pageAfter);
-  const views = proofs.map(({ picture, elements }) => ({
+  const views = proofs.map(({ picture, elements, still }) => ({
     picture,
+    still,
     places: new Map([...pairElements(boxesBefore, elements)].map(([now, old]) => [old, now])),
   }));
   return (change) => {
     const grown = Math.abs(change.after.height - change.before.height);
-    if (views.length === 0 || grown > 1 || change.before.width !== change.after.width) {
+    if (views.length === 0 || grown > mostGrown || change.before.width !== change.after.width) {
       return false;
     }
-    const isRow = isOneRow(change);
+    // Rows that came or went, and empty room, are told by what is above and below them.
+    const isRow =
+      change.kind === 'space' ||
+      change.before.height * change.after.height === 0 ||
+      isBlank(before, change.before);
     const isPage = change.before.y + change.before.height <= page;
-    const near = isPage ? inPage : hidden;
-    const around = isRow ? neighbours(near, change.after) : deciding(near, change.after);
-    const moved = around.map((box) => movedBy(box, pairs));
+    const others = isPage ? inPage : hidden;
+    const around = isRow
+      ? neighbours(others, change.after)
+      : deciding(others, change.after).map((box): Edge => ({ box, end: 0 }));
+    const moved = around.map((edge) => movedBy(edge, pairs));
     const down = movedAlike(moved);
     const lower = change.after.y - change.before.y;
-    if (down === undefined || Math.abs(lower - down) > 1) {
+    const shifts = [lower, lower + change.after.height - change.before.height];
+    if (down === undefined || !shifts.some((shift) => Math.abs(shift - down) <= 1)) {
       return false;
     }
     const top = Math.min(change.before.y, change.after.y - Math.ceil(down));
@@ -263,15 +297,18 @@ function provenFilter(
     const part = { ...change.before, y: top, height: bottom - top };
     const [from, until] = isPage ? [0, page] : [page, before.height];
     const area = isRow ? withNeighbours(before, part, boxesBefore, from, until) : part;
-    return views.some(({ picture, places }) => {
-      const shifts = around.map((box) => {
+    return views.some(({ picture, places, still }) => {
+      if (still.some((one) => near(one, change.after, reach))) {
+        return false;
+      }
+      const undone = around.map(({ box, end }) => {
         const old = pairs.get(box);
         const now = old && places.get(old);
-        return now ? now[1] - old[1] : Number.NaN;
+        return now ? edgeOf(now, end) - edgeOf(old, end) : Number.NaN;
       });
-      const [shift = Number.NaN] = shifts;
+      const [shift = Number.NaN] = undone;
       const whole = Math.round(shift);
-      if (!shifts.every((one) => Math.abs(one - whole) < nearly)) {
+      if (!undone.every((one) => Math.abs(one - whole) < nearly)) {
         return false;
       }
       const now = cutLower(picture, area, whole, after, down);
@@ -281,10 +318,11 @@ function provenFilter(
 }
 
 /** What the elements of two pages, and pictures in which shifts are undone, tell a comparison. */
-export function helpFrom(before: View, after: View, proofs: readonly View[]): Help {
+export function helpFrom(before: View, after: View, proofs: readonly Proof[]): Help {
   const pairs = pairElements(before.elements, after.elements);
   return {
     ends: [before.page, after.page],
+    fills: [before.fills, after.fills],
     hints: hintsFrom(pairs),
     isMisplaced: misplaced(pairs),
     isNothing: provenFilter(before, after, pairs, proofs),

@@ -2,7 +2,7 @@ import { visible } from './address.ts';
 import type { Browsers } from './browsers.ts';
 import { drawCard, drawsTheSame } from './card.ts';
 import { type Command, type Shared, toSettings, UsageError } from './options.ts';
-import { leaveOut } from './pages.ts';
+import { leaveOut, overLimit } from './pages.ts';
 import { checkPlace, Report } from './report.ts';
 import { compareSites, type Result } from './session.ts';
 import type { Settings } from './settings.ts';
@@ -33,6 +33,13 @@ async function checkMachine(snapshot: Snapshot, browsers: Browsers, name: string
       );
     }
   }
+}
+
+/** Whether two addresses are one place. This machine has several names for itself. */
+function isSamePlace(one: URL, other: URL): boolean {
+  const plain = ({ href, hostname }: URL) =>
+    /^(127\.0\.0\.1|\[::1\])$/.test(hostname) ? href.replace(hostname, 'localhost') : href;
+  return plain(one) === plain(other);
 }
 
 type CompareCommand = Command & { kind: 'compare' };
@@ -127,7 +134,7 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
       : await open(before, settings, shared, tools, world, hasOtherNames);
   const now = await open(after, settings, shared, tools, world, hasOtherNames);
   const live = 'manifest' in old ? [now] : [old, now];
-  if (!('manifest' in old) && old.site.href === now.site.href) {
+  if (!('manifest' in old) && isSamePlace(old.site, now.site)) {
     throw new SiteError(`both sides are ${now.site.href}, so nothing could differ`);
   }
 
@@ -148,7 +155,7 @@ export async function compareCommand(command: CompareCommand, world: World): Pro
     }
   });
   line.end();
-  summary.addLeftOut(leftOut);
+  summary.addLeftOut(leftOut, shared.isMostChosen ? undefined : overLimit(plan.most));
   const asked = 'manifest' in old ? old.manifest.asked : [];
   summary.demand([...new Set([...shared.pages, ...(shared.pages.length > 0 ? [] : asked)])]);
   summary.sort(paths);

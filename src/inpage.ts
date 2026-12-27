@@ -36,6 +36,11 @@ export function tame(): void {
     construct: (target, values, self) =>
       Reflect.construct(target, values.length === 0 ? [Date.now()] : values, self),
   });
+  // What is in a closed part of a page can be named and looked at in this way.
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function open(settings) {
+    return attach.call(this, { ...settings, mode: 'open' });
+  };
   window.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 16);
   window.cancelAnimationFrame = (id) => window.clearTimeout(id);
 }
@@ -265,28 +270,71 @@ export function area({
 }
 
 /**
- * Moves a page up or down, with what is placed on its own. What is fixed to the window stays, as it
- * does when a page grows.
+ * Moves a page up or down from where it was at first. Tells where the things are that did not go
+ * along, such as what is fixed to the window, as `[x, y, width, height]`. Undefined when there is
+ * something of which nobody can tell whether it did.
  */
-export function nudge(by: number): void {
+export function nudge(by: number): [number, number, number, number][] | undefined {
   const root = document.documentElement;
   const known = root.getAttribute('data-lookdrift');
   const margin = known ?? getComputedStyle(root).marginTop;
   root.setAttribute('data-lookdrift', margin);
-  const positioned = [...document.querySelectorAll<HTMLElement>('body *')].filter(
-    (element) => getComputedStyle(element).position === 'absolute',
+  const move = (far: number) => {
+    root.style.setProperty('margin-top', `${Number.parseFloat(margin) + far}px`, 'important');
+  };
+  const all: Element[] = [];
+  const look = (tree: ParentNode) => {
+    for (const element of tree.querySelectorAll('*')) {
+      all.push(element);
+      if (element.shadowRoot) {
+        look(element.shadowRoot);
+      }
+    }
+  };
+  look(document);
+  const isFixed = all.some((element) =>
+    ['::before', '::after'].some((part) => {
+      const { content, position } = getComputedStyle(element, part);
+      return position === 'fixed' && content !== 'none' && content !== 'normal';
+    }),
   );
-  const before = positioned.map((element) => element.getBoundingClientRect().top);
-  const old = Number.parseFloat(getComputedStyle(root).marginTop);
-  const now = Number.parseFloat(margin) + by;
-  root.style.setProperty('margin-top', `${now}px`, 'important');
-  positioned.forEach((element, at) => {
-    const moved = element.getBoundingClientRect().top - (before[at] ?? 0);
-    if (Math.abs(moved) < 0.005 && element.style) {
-      const own = Number.parseFloat(getComputedStyle(element).marginTop) || 0;
-      element.style.setProperty('margin-top', `${own + now - old}px`, 'important');
+  if (isFixed) {
+    return undefined;
+  }
+  move(0);
+  const before = all.map((element) => element.getBoundingClientRect());
+  if (getComputedStyle(root).position === 'static') {
+    // What is placed in the page from its top then goes along.
+    root.style.setProperty('position', 'relative', 'important');
+  }
+  move(by);
+  const still: [number, number, number, number][] = [];
+  const own = new Set(['CANVAS', 'IFRAME', 'IMG', 'INPUT', 'SVG', 'TEXTAREA', 'VIDEO']);
+  all.forEach((element, at) => {
+    const old = before[at];
+    const moved = element.getBoundingClientRect().top - (old?.top ?? 0);
+    if (!old || old.width === 0 || old.height === 0 || Math.abs(moved - by) < 0.05) {
+      return;
+    }
+    const style = getComputedStyle(element);
+    const isSeen =
+      own.has(element.tagName.toUpperCase()) ||
+      style.backgroundImage !== 'none' ||
+      !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) ||
+      [style.borderTopWidth, style.borderBottomWidth, style.borderLeftWidth].join('') !==
+        '0px0px0px' ||
+      style.boxShadow !== 'none' ||
+      ['::before', '::after'].some((part) => {
+        return !['none', 'normal'].includes(getComputedStyle(element, part).content);
+      }) ||
+      [...element.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim() !== '',
+      );
+    if (isSeen) {
+      still.push([old.left + window.scrollX, old.top + window.scrollY, old.width, old.height]);
     }
   });
+  return still;
 }
 
 /** Where the hidden part of an area is drawn, below the page. */

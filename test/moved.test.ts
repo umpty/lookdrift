@@ -81,6 +81,30 @@ for (const [name, [old, now]] of Object.entries(changes)) {
   });
 }
 
+const fixed: Record<string, string> = {
+  'placed from the top of the page': 'position: absolute',
+  'fixed to the window': 'position: fixed',
+};
+
+for (const [name, style] of Object.entries(fixed)) {
+  test(`finds a dot ${name} below a banner`, async (t) => {
+    const text = `${paragraphs(4)}<p>${'words that go on '.repeat(40)}</p>`;
+    const banner = '<div class="banner" style="height: 50.4px; background: #fd0"></div>';
+    const dot = `<style>html::after { content: ''; ${style}; left: 9px; top: 200px; width: 2px;
+      height: 2px; background: #888 }</style>`;
+    const plain = await folder(t, { 'index.html': page(text) });
+    const marks = [dot, dot.replace('html::after', '#dot').replace("content: '';", '')];
+    for (const mark of marks) {
+      const body = `${banner}${text}${mark}<div id="dot"></div>`;
+      const after = await folder(t, { 'index.html': page(body) });
+      const all = results((await lookdrift(['compare', '--json', ...looks, plain, after])).out);
+      for (const { browser, changes: found } of all) {
+        assert.ok(Array.isArray(found) && found.length > 1, `${browser} ${mark}`);
+      }
+    }
+  });
+}
+
 test('finds no difference in a page that moves', async (t) => {
   const body = Object.values(changes)
     .map(([one]) => one)

@@ -29,6 +29,8 @@ export interface Help {
   readonly isMisplaced?: (change: Change) => boolean;
   /** Where the page itself ends in both pictures. What is below it was hidden in parts that scroll. */
   readonly ends?: readonly [number, number];
+  /** Whether each page is as high as its window, so that room at its end can be left over. */
+  readonly fills?: readonly [boolean, boolean];
   /** Whether something that is not compared can be the cause. Otherwise a consequence is never alone. */
   readonly hasHiddenCause?: boolean;
 }
@@ -228,14 +230,63 @@ export function isBlank(picture: Picture, rect: Rect): boolean {
   return isPlain({ picture, rect });
 }
 
-/** Whether a change is about nothing but the height of something that is the same in all its rows. */
+const mostRuns = 8;
+
+/**
+ * The rows of a part, with those that are alike together. Rows that are not compared at all are left
+ * out. Undefined when there are many different ones.
+ */
+function runsOf(part: Part): { readonly row: Uint32Array; count: number }[] | undefined {
+  const { width, height } = part.rect;
+  const runs: { readonly row: Uint32Array; count: number }[] = [];
+  for (let y = 0; y < height; y++) {
+    const row = Uint32Array.from({ length: width }, (_, x) => pixel(part, x, y));
+    const last = runs.at(-1);
+    if (row.every((value) => value === ignored)) {
+      continue;
+    }
+    if (last && isAlike(last.row, row)) {
+      row.forEach((value, x) => {
+        last.row[x] ||= value;
+      });
+      last.count++;
+    } else if (runs.length === mostRuns) {
+      return undefined;
+    } else {
+      runs.push({ row, count: 1 });
+    }
+  }
+  return runs;
+}
+
+function isAlike(one: Uint32Array, other: Uint32Array): boolean {
+  return one.every((value, x) => {
+    return value === other[x] || value === ignored || other[x] === ignored;
+  });
+}
+
+/** Whether a change is about nothing but the height of one thing that is the same in all its rows. */
 export function isRoomOnly({ before, after }: Change, one: Picture, other: Picture): boolean {
-  const row = new Uint32Array(before.width);
+  if (before.width !== after.width || before.height === after.height) {
+    return false;
+  }
+  const from = runsOf({ picture: one, rect: before });
+  const to = runsOf({ picture: other, rect: after });
+  if (!from || !to) {
+    return false;
+  }
+  if (from.length === 0 || to.length === 0) {
+    return from.length + to.length <= 1;
+  }
+  const isSame = from.length === to.length;
+  const uneven = from.filter(({ count }, at) => count !== to[at]?.count);
   return (
-    before.width === after.width &&
-    before.height !== after.height &&
-    isOneRowDeep({ picture: one, rect: before }, row) &&
-    isOneRowDeep({ picture: other, rect: after }, row)
+    isSame &&
+    uneven.length <= 1 &&
+    from.every(({ row }, at) => {
+      const now = to[at]?.row;
+      return now !== undefined && isAlike(row, now);
+    })
   );
 }
 
@@ -386,21 +437,29 @@ function byLines(a: Part, b: Part, axis: Axis, depth: number): Change[][] {
       !ways.slice(0, index).some((other) => isDeepStrictEqual(runs, other))
     );
   });
-  return useful.map((runs) =>
-    gaps(runs, before.length, after.length).flatMap(([from, length, to, size]) =>
-      axis === 'rows'
-        ? explain(
-            cut(a, 0, from, a.rect.width, length),
-            cut(b, 0, to, b.rect.width, size),
-            depth + 1,
-          )
-        : explain(
-            cut(a, from, 0, length, a.rect.height),
-            cut(b, to, 0, size, b.rect.height),
-            depth + 1,
-          ),
-    ),
-  );
+  return useful.map((runs) => {
+    // Room that goes after the same amount came is a consequence, such as that above a fixed footer.
+    let owed = 0;
+    return gaps(runs, before.length, after.length).flatMap(([from, length, to, size]) => {
+      const found =
+        axis === 'rows'
+          ? explain(
+              cut(a, 0, from, a.rect.width, length),
+              cut(b, 0, to, b.rect.width, size),
+              depth + 1,
+            )
+          : explain(
+              cut(a, from, 0, length, a.rect.height),
+              cut(b, to, 0, size, b.rect.height),
+              depth + 1,
+            );
+      const isReturn = owed !== 0 && size - length === -owed;
+      owed = isReturn ? 0 : owed + size - length;
+      return isReturn && axis === 'rows' && found.every(({ kind }) => kind === 'space')
+        ? []
+        : found;
+    });
+  });
 }
 
 /** Splits next to each other what has empty room between it in both pictures. */
@@ -567,6 +626,12 @@ function nearlyEven(a: Part, b: Part, depth: number): Change[][] {
       ...explain(cut(a, 0, top, width, common), cut(b, 0, bottom, width, common), depth + 1),
     ],
   ];
+}
+
+/** Where the first rows of two pictures of the same width differ. */
+export function differences(one: Picture, other: Picture, rows: number): Rect[] {
+  const rect = { x: 0, y: 0, width: Math.min(one.width, other.width), height: rows };
+  return boxes({ picture: one, rect }, { picture: other, rect }).map(({ before }) => before);
 }
 
 /** Whether a part of a picture is drawn like another picture of that size. */
@@ -767,10 +832,13 @@ export function compare(before: Picture, after: Picture, help?: Help): Change[] 
   const isTold = told.some((some) => some.length > 0) || help?.hasHiddenCause === true;
   const all = isTold ? told : found;
   const isCaused = all.flat().length > 1 || help?.hasHiddenCause === true;
-  const real = all.flatMap((some, at) => {
-    const [a, b] = parts[at] ?? parts[0];
-    return isCaused ? some.filter((change) => !isRoomBelow(change, a, b)) : some;
-  });
+  const [fillsBefore, fillsAfter] = help?.fills ?? [true, true];
+  const isLeftOver = (change: Change, [a, b]: readonly [Part, Part]) =>
+    (change.before.height > change.after.height ? fillsBefore : fillsAfter) &&
+    isRoomBelow(change, a, b);
+  const real = all.flatMap((some, at) =>
+    isCaused ? some.filter((change) => !isLeftOver(change, parts[at] ?? parts[0])) : some,
+  );
   const changes = join(real).map((change) => tighten(change, before, after));
   if (before.width !== after.width) {
     const beside = (picture: Picture): Rect => ({
